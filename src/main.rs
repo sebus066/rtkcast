@@ -15,13 +15,13 @@ async fn main() {
         hash_password_cmd();
         return;
     }
-    let mut path = "config/caster.toml".to_string();
+    let mut path = "config/rtkcast.toml".to_string();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--config" | "-c" => path = args.next().unwrap_or(path),
             "--help" | "-h" => {
-                println!("caster [--config fichier.toml]\ncaster hash-password [mot_de_passe]   (sans argument : lu sur l'entrée standard)");
+                println!("rtkcast [--config fichier.toml]\nrtkcast hash-password [mot_de_passe]   (sans argument : lu sur l'entrée standard)");
                 return;
             }
             _ => {}
@@ -37,12 +37,12 @@ async fn main() {
     let s = cfg.server.clone();
     for m in &cfg.mountpoints {
         if !secret::is_hash(&m.source_password) {
-            util::log(&format!("ATTENTION mountpoint {} : mot de passe en clair, utiliser `caster hash-password`", m.name));
+            util::log(&format!("ATTENTION mountpoint {} : mot de passe en clair, utiliser `rtkcast hash-password`", m.name));
         }
     }
     for u in &cfg.users {
         if !secret::is_hash(&u.password) {
-            util::log(&format!("ATTENTION utilisateur {} : mot de passe en clair, utiliser `caster hash-password`", u.name));
+            util::log(&format!("ATTENTION utilisateur {} : mot de passe en clair, utiliser `rtkcast hash-password`", u.name));
         }
     }
     let hub = hub::Hub::new(cfg);
@@ -50,7 +50,7 @@ async fn main() {
     let ntrip_l = bind(&s.bind, s.ntrip_port).await;
     let http_l = bind(&s.http_bind, s.http_port).await;
     util::log(&format!(
-        "caster {} : NTRIP {}:{}, web {}:{}, {} mountpoint(s), authentification {}",
+        "rtkcast {} : NTRIP {}:{}, web {}:{}, {} mountpoint(s), authentification {}",
         env!("CARGO_PKG_VERSION"),
         s.bind, s.ntrip_port, s.http_bind, s.http_port,
         hub.mounts.len(),
@@ -92,7 +92,7 @@ async fn serve(l: TcpListener, hub: Arc<hub::Hub>, ntrip: bool) {
     }
 }
 
-/// `caster hash-password [mot de passe]` : affiche le haché à mettre dans le TOML.
+/// `rtkcast hash-password [mot de passe]` : affiche le haché à mettre dans le TOML.
 fn hash_password_cmd() {
     let pw = match std::env::args().nth(2) {
         Some(p) => p,

@@ -1,5 +1,5 @@
-# Copier ce fichier en config/caster.toml et changer TOUS les mots de passe.
-# Les mots de passe peuvent être hachés : `caster hash-password` affiche la valeur
+# Copier ce fichier en config/rtkcast.toml et changer TOUS les mots de passe.
+# Les mots de passe peuvent être hachés : `rtkcast hash-password` affiche la valeur
 # $argon2id$... à coller à la place du texte en clair.
 
 [server]
@@ -11,7 +11,7 @@ max_rovers = 1000
 base_timeout_secs = 30     # base muette depuis ce délai = hors ligne
 ban_after = 5              # échecs d'authentification avant bannissement
 ban_secs = 600
-host_name = "caster.example.org"
+host_name = "rtkcast.example.org"
 near = true                # mountpoint virtuel NEAR : base la plus proche du rover
 near_name = "NEAR"
 near_hysteresis_km = 5.0   # changer de base seulement si la nouvelle est 5 km plus proche

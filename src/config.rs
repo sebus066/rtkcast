@@ -1,4 +1,4 @@
-//! Configuration TOML du caster.
+//! Configuration TOML de RTKcast.
 use serde::Deserialize;
 
 #[derive(Deserialize, Clone)]
@@ -106,7 +106,7 @@ impl Config {
             .chain(cfg.users.iter().map(|u| (format!("utilisateur {}", u.name), &u.password)));
         for (what, pw) in secrets {
             if crate::secret::is_hash(pw) && !crate::secret::valid_hash(pw) {
-                return Err(format!("{what} : haché argon2 invalide (le recopier en entier avec `caster hash-password`)"));
+                return Err(format!("{what} : haché argon2 invalide (le recopier en entier avec `rtkcast hash-password`)"));
             }
         }
         Ok(cfg)

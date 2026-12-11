@@ -7,6 +7,6 @@ COPY static ./static
 RUN cargo build --release --locked
 
 FROM scratch
-COPY --from=build /src/target/release/caster /caster
+COPY --from=build /src/target/release/rtkcast /rtkcast
 EXPOSE 2101 8080
-ENTRYPOINT ["/caster", "--config", "/config/caster.toml"]
+ENTRYPOINT ["/rtkcast", "--config", "/config/rtkcast.toml"]

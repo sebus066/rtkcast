@@ -1,8 +1,8 @@
 [package]
-name = "caster"
+name = "rtkcast"
 version = "0.1.0"
 edition = "2021"
-description = "Caster NTRIP v1/v2 léger, écrit de zéro"
+description = "RTKcast : caster NTRIP v1/v2 léger, écrit de zéro"
 
 [dependencies]
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "signal"] }

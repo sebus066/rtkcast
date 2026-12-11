@@ -1,4 +1,4 @@
-# Caster NTRIP
+# RTKcast
 
 Caster NTRIP v1 et v2 léger, écrit de zéro en Rust. Il reçoit les corrections RTCM 3 de bases GNSS (par exemple un UM980) et les relaie à tous les rovers connectés.
 
@@ -16,7 +16,7 @@ Caster NTRIP v1 et v2 léger, écrit de zéro en Rust. Il reçoit les correction
 ## Lancer
 
 ```bash
-cp config/caster.example.toml config/caster.toml   # puis changer les mots de passe
+cp config/rtkcast.example.toml config/rtkcast.toml   # puis changer les mots de passe
 cargo run --release
 ```
 
@@ -31,7 +31,7 @@ docker compose up -d --build
 Générer un haché argon2id et le coller à la place du mot de passe, dans `[[user]]` (`password`) ou `[[mountpoint]]` (`source_password`) :
 
 ```bash
-caster hash-password            # lit le mot de passe sur l'entrée standard (hors historique du shell)
+rtkcast hash-password            # lit le mot de passe sur l'entrée standard (hors historique du shell)
 cargo run --release -- hash-password
 ```
 
@@ -58,7 +58,7 @@ L'interface web écoute sur `127.0.0.1:8080` par défaut, car elle affiche les I
 
 ```bash
 cargo test            # parseur RTCM, CRC, chunked, GGA, requêtes
-python3 tests/e2e.py  # lance le caster et simule base v1/v2 et rovers
+python3 tests/e2e.py  # lance RTKcast et simule base v1/v2 et rovers
 ```
 
 ## État et suite prévue

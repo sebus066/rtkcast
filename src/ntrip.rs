@@ -112,7 +112,7 @@ pub fn sourcetable(hub: &Hub, v2: bool) -> String {
         }
         let msgs: Vec<String> = st.types.keys().map(|t| t.to_string()).collect();
         body.push_str(&format!(
-            "STR;{};{};{};{};2;{};NET;{};{:.2};{:.2};0;0;caster;none;{};N;9600;\r\n",
+            "STR;{};{};{};{};2;{};NET;{};{:.2};{:.2};0;0;rtkcast;none;{};N;9600;\r\n",
             m.cfg.name,
             m.cfg.identifier.as_deref().unwrap_or(&m.cfg.name),
             m.cfg.format,
@@ -130,7 +130,7 @@ pub fn sourcetable(hub: &Hub, v2: bool) -> String {
             let n = on.len() as f64;
             let (lat, lon) = (on.iter().map(|m| m.cfg.lat).sum::<f64>() / n, on.iter().map(|m| m.cfg.lon).sum::<f64>() / n);
             body.push_str(&format!(
-                "STR;{};Base la plus proche;{};;2;{};NET;{};{:.2};{:.2};1;1;caster;none;{};N;9600;\r\n",
+                "STR;{};Base la plus proche;{};;2;{};NET;{};{:.2};{:.2};1;1;rtkcast;none;{};N;9600;\r\n",
                 hub.cfg.server.near_name,
                 on[0].cfg.format,
                 on[0].cfg.nav_system,
@@ -144,7 +144,7 @@ pub fn sourcetable(hub: &Hub, v2: bool) -> String {
     body.push_str("ENDSOURCETABLE\r\n");
     let first = if v2 { "HTTP/1.1 200 OK" } else { "SOURCETABLE 200 OK" };
     format!(
-        "{first}\r\nNtrip-Version: Ntrip/2.0\r\nServer: caster/{}\r\nContent-Type: gnss/sourcetable\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        "{first}\r\nNtrip-Version: Ntrip/2.0\r\nServer: rtkcast/{}\r\nContent-Type: gnss/sourcetable\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
         env!("CARGO_PKG_VERSION"),
         body.len()
     )

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test de bout en bout : lance le caster, simule une base et des rovers (v1 et v2)."""
+"""Test de bout en bout : lance RTKcast, simule une base et des rovers (v1 et v2)."""
 import base64, json, os, socket, subprocess, sys, tempfile, time, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,7 +41,7 @@ def check(name, cond):
 check.bad = 0
 
 subprocess.run(["cargo", "build", "-q"], cwd=ROOT, check=True)
-BIN = os.path.join(ROOT, "target/debug/caster")
+BIN = os.path.join(ROOT, "target/debug/rtkcast")
 def argon(pw): return subprocess.run([BIN, "hash-password", pw], capture_output=True, text=True, check=True).stdout.strip()
 H_ROVER, H_SRC2 = argon("pw"), argon("srcpw2")
 assert H_ROVER.startswith("$argon2id$") and H_ROVER != argon("pw")
@@ -126,7 +126,7 @@ try:
     check("api rovers (2, fix RTK)", len(rv) == 2 and any(x["fix"] == 4 for x in rv))
     check("api mountpoints", mt["online"] and mt["frames"] == 3 and 1077 in map(int, mt["messages"]) and mt["rovers"] == 2)
     check("api status", st["mounts_online"] == 1 and st["rovers"] == 2)
-    check("page web", b"Caster NTRIP" in urllib.request.urlopen(f"http://127.0.0.1:{HT}/").read())
+    check("page web", b"RTKcast" in urllib.request.urlopen(f"http://127.0.0.1:{HT}/").read())
 
     # base morte : plus aucune donnée pendant base_timeout_secs
     time.sleep(2.6)
