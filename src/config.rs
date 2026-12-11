@@ -1,0 +1,96 @@
+//! Configuration TOML du caster.
+use serde::Deserialize;
+
+#[derive(Deserialize, Clone)]
+#[serde(default)]
+pub struct Server {
+    /// Adresse d'écoute NTRIP.
+    pub bind: String,
+    pub ntrip_port: u16,
+    /// L'interface web expose les IP des rovers : locale par défaut.
+    pub http_bind: String,
+    pub http_port: u16,
+    /// Nombre maximal de rovers, tous mountpoints confondus.
+    pub max_rovers: usize,
+    /// Sans données pendant ce délai, la base est considérée morte.
+    pub base_timeout_secs: u64,
+    /// Échecs d'authentification avant bannissement d'une IP.
+    pub ban_after: u32,
+    pub ban_secs: u64,
+    /// Nom affiché dans la sourcetable.
+    pub host_name: String,
+}
+
+impl Default for Server {
+    fn default() -> Self {
+        Server {
+            bind: "0.0.0.0".into(),
+            ntrip_port: 2101,
+            http_bind: "127.0.0.1".into(),
+            http_port: 8080,
+            max_rovers: 1000,
+            base_timeout_secs: 30,
+            ban_after: 5,
+            ban_secs: 600,
+            host_name: "localhost".into(),
+        }
+    }
+}
+
+#[derive(Deserialize, Clone)]
+pub struct MountCfg {
+    pub name: String,
+    /// Mot de passe que la base doit présenter pour alimenter ce mountpoint.
+    pub source_password: String,
+    pub identifier: Option<String>,
+    #[serde(default = "d_format")]
+    pub format: String,
+    #[serde(default = "d_nav")]
+    pub nav_system: String,
+    #[serde(default = "d_country")]
+    pub country: String,
+    #[serde(default)]
+    pub lat: f64,
+    #[serde(default)]
+    pub lon: f64,
+    pub max_rovers: Option<usize>,
+}
+
+fn d_format() -> String { "RTCM 3.2".into() }
+fn d_nav() -> String { "GPS+GLO+GAL+BDS".into() }
+fn d_country() -> String { "FRA".into() }
+
+#[derive(Deserialize, Clone)]
+pub struct UserCfg {
+    pub name: String,
+    pub password: String,
+    /// Mountpoints autorisés ; vide = tous.
+    #[serde(default)]
+    pub mounts: Vec<String>,
+    /// Connexions simultanées maximales pour cet identifiant.
+    #[serde(default = "d_conn")]
+    pub max_connections: usize,
+}
+
+fn d_conn() -> usize { 3 }
+
+#[derive(Deserialize, Default, Clone)]
+pub struct Config {
+    #[serde(default)]
+    pub server: Server,
+    #[serde(default, rename = "mountpoint")]
+    pub mountpoints: Vec<MountCfg>,
+    #[serde(default, rename = "user")]
+    pub users: Vec<UserCfg>,
+}
+
+impl Config {
+    pub fn load(path: &str) -> Result<Config, String> {
+        let txt = std::fs::read_to_string(path).map_err(|e| format!("lecture de {path} : {e}"))?;
+        let cfg: Config = toml::from_str(&txt).map_err(|e| format!("{path} : {e}"))?;
+        if cfg.mountpoints.is_empty() {
+            return Err("aucun [[mountpoint]] dans la configuration".into());
+        }
+        Ok(cfg)
+    }
+}

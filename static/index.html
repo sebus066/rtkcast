@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Caster NTRIP</title>
+<style>
+:root{--bg:#0e1319;--card:#161d26;--line:#243040;--tx:#d7e0ea;--mu:#8093a8;--ok:#3ecf8e;--warn:#f5a524;--ko:#ef5b5b;--ac:#4aa3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,sans-serif}
+header{display:flex;gap:12px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0}.mu{color:var(--mu)}main{padding:20px;max-width:1100px;margin:auto}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px}
+.tile,.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+.tile b{display:block;font-size:24px;margin-top:2px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);margin:22px 0 8px}
+.card{overflow-x:auto;padding:0}table{width:100%;border-collapse:collapse}th,td{padding:9px 14px;text-align:left;white-space:nowrap}
+th{color:var(--mu);font-weight:500;border-bottom:1px solid var(--line)}tr+tr td{border-top:1px solid var(--line)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--ko)}.on{background:var(--ok)}
+.fix4{color:var(--ok)}.fix5{color:var(--warn)}code{color:var(--ac)}
+</style></head><body>
+<header><h1>Caster NTRIP</h1><span class="mu" id="host"></span></header>
+<main>
+<div class="tiles">
+<div class="tile"><span class="mu">Bases en ligne</span><b id="t_m">–</b></div>
+<div class="tile"><span class="mu">Rovers</span><b id="t_r">–</b></div>
+<div class="tile"><span class="mu">Débit entrant</span><b id="t_in">–</b></div>
+<div class="tile"><span class="mu">Débit sortant</span><b id="t_out">–</b></div>
+<div class="tile"><span class="mu">Disponibilité</span><b id="t_up">–</b></div>
+</div>
+<h2>Mountpoints</h2><div class="card"><table id="mt"></table></div>
+<h2>Rovers connectés</h2><div class="card"><table id="rv"></table></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const dur=s=>s<60?s+" s":s<3600?Math.floor(s/60)+" min":s<86400?Math.floor(s/3600)+" h "+Math.floor(s%3600/60)+" min":Math.floor(s/86400)+" j";
+const kb=b=>b<1024?b+" o":b<1048576?(b/1024).toFixed(1)+" Ko":(b/1048576).toFixed(1)+" Mo";
+const fixName={0:"—",1:"autonome",2:"DGPS",4:"RTK fixe",5:"RTK flottant"};
+let prev=null;
+async function tick(){
+ try{
+  const [s,m,r]=await Promise.all(["status","mountpoints","rovers"].map(x=>fetch("/api/"+x).then(r=>r.json())));
+  $("host").textContent=s.host+" · v"+s.version;
+  $("t_m").textContent=s.mounts_online+" / "+s.mounts_total;
+  $("t_r").textContent=s.rovers+" / "+s.max_rovers;
+  $("t_up").textContent=dur(s.uptime);
+  const now=Date.now();
+  if(prev){const dt=(now-prev.t)/1000;
+   $("t_in").textContent=kb((s.bytes_in-prev.i)/dt|0)+"/s";$("t_out").textContent=kb((s.bytes_out-prev.o)/dt|0)+"/s";}
+  prev={t:now,i:s.bytes_in,o:s.bytes_out};
+  $("mt").innerHTML="<tr><th>Mountpoint<th>État<th>Rovers<th>En ligne depuis<th>Trames<th>CRC faux<th>Messages</tr>"+
+   m.map(x=>`<tr><td><code>${x.name}</code> <span class=mu>${x.identifier}</span><td><span class="dot ${x.online?"on":""}"></span>${x.online?"en ligne":"hors ligne"}<td>${x.rovers}<td>${x.online?dur(x.uptime):"–"}<td>${x.frames}<td>${x.crc_errors}<td class=mu>${Object.keys(x.messages).join(" ")}`).join("");
+  $("rv").innerHTML="<tr><th>Utilisateur<th>Mountpoint<th>Solution<th>Position<th>Durée<th>Reçu<th>Retards</tr>"+
+   (r.length?r.map(x=>`<tr><td>${x.user}<td><code>${x.mount}</code><td class="fix${x.fix}">${x.fix==null?"—":fixName[x.fix]||x.fix}<td>${x.lat==null?"—":x.lat.toFixed(5)+", "+x.lon.toFixed(5)}<td>${dur(x.uptime)}<td>${kb(x.bytes_out)}<td>${x.lagged}`).join(""):"<tr><td class=mu>aucun rover");
+ }catch(e){$("host").textContent="serveur injoignable"}
+}
+tick();setInterval(tick,1000);
+</script></body></html>

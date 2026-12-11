@@ -1,0 +1,31 @@
+# Copier ce fichier en config/caster.toml et changer TOUS les mots de passe.
+
+[server]
+bind = "0.0.0.0"
+ntrip_port = 2101          # 2102 pendant les tests à côté d'un autre caster
+http_bind = "127.0.0.1"    # l'interface montre les IP des rovers : garder local
+http_port = 8080
+max_rovers = 1000
+base_timeout_secs = 30     # base muette depuis ce délai = hors ligne
+ban_after = 5              # échecs d'authentification avant bannissement
+ban_secs = 600
+host_name = "caster.example.org"
+
+# Une base = un mountpoint. La base s'y connecte avec source_password.
+[[mountpoint]]
+name = "BASE01"
+source_password = "change-me-source"
+identifier = "Ma base"
+format = "RTCM 3.2"
+nav_system = "GPS+GLO+GAL+BDS"
+country = "FRA"
+lat = 42.00
+lon = 1.00
+# max_rovers = 50
+
+# Sans aucun [[user]], les rovers se connectent sans identifiant.
+[[user]]
+name = "rover1"
+password = "change-me-rover"
+mounts = []                # vide = tous les mountpoints
+max_connections = 3
