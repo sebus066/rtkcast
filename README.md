@@ -28,6 +28,16 @@ ou avec Docker (image `scratch`, quelques Mo) :
 docker compose up -d --build
 ```
 
+### Image Docker
+
+Une image multi-architecture (amd64 et arm64, donc aussi Raspberry Pi 64 bits), construite sur `scratch` : un seul binaire statique d'environ 1 Mo, exécuté sans droits root. GitHub Actions la teste puis la publie à chaque mise à jour de `main` :
+
+```bash
+docker pull ghcr.io/sebus066/rtkcast:latest
+```
+
+Dans le conteneur, la configuration se lit dans `/config/rtkcast.toml` (dossier `./config` monté en lecture seule par `docker-compose.yml`). Les variables `RTKCAST_BIND` et `RTKCAST_HTTP_BIND` remplacent `bind` et `http_bind` du fichier ; l'image fixe `RTKCAST_HTTP_BIND=0.0.0.0`, et c'est le compose qui limite l'interface web à `127.0.0.1` côté machine. Pour construire soi-même : `docker compose up -d --build`.
+
 ### Relais amont
 
 Un mountpoint peut reprendre le flux d'un autre caster, par exemple pour décharger ta box ou pour ouvrir un caster public à côté de ton caster maison : un seul flux sort de chez toi, et le relais le redistribue à tous ses rovers.
@@ -88,7 +98,7 @@ python3 tests/e2e.py  # lance RTKcast et simule base v1/v2 et rovers
 
 Fait : relais, sourcetable, mountpoints multiples (TOML), parseur RTCM3, NTRIP v2, authentification, API et tableau de bord, mountpoint `NEAR`, mots de passe argon2.
 
-À faire : image multi-architecture (arm64), à tester avec Docker.
+À faire : rien d'obligatoire ; idées : TLS (ou reverse proxy documenté), authentification de l'interface web, historique des connexions.
 
 ## Licence
 

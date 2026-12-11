@@ -35,6 +35,14 @@ async fn main() {
             std::process::exit(1);
         }
     };
+    let mut cfg = cfg;
+    // Variables d'environnement (image Docker) : prioritaires sur le fichier.
+    if let Ok(v) = std::env::var("RTKCAST_BIND") {
+        cfg.server.bind = v;
+    }
+    if let Ok(v) = std::env::var("RTKCAST_HTTP_BIND") {
+        cfg.server.http_bind = v;
+    }
     let s = cfg.server.clone();
     for m in &cfg.mountpoints {
         if m.upstream.is_none() && !secret::is_hash(&m.source_password) {

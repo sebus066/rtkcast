@@ -1,11 +1,15 @@
 services:
   rtkcast:
+    image: ghcr.io/sebus066/rtkcast:latest   # amd64 et arm64 ; `docker compose up -d --build` pour construire soi-même
     build: .
     restart: unless-stopped
     ports:
       - "2101:2101"            # NTRIP (mettre 2102:2101 pour tester à côté d'un autre caster)
-      - "127.0.0.1:8080:8080"  # interface web, locale
+      - "127.0.0.1:8080:8080"  # interface web : locale seulement (elle montre les IP des rovers)
     volumes:
       - ./config:/config:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     ulimits:
       nofile: 65535
