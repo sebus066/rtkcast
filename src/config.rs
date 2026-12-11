@@ -19,6 +19,9 @@ pub struct Server {
     pub ban_secs: u64,
     /// Nom affiché dans la sourcetable.
     pub host_name: String,
+    /// Fond de carte du tableau de bord : modèle d'URL de tuiles ({z}/{x}/{y}), vide = sans fond.
+    pub map_tiles: String,
+    pub map_attribution: String,
     /// Mountpoint virtuel qui branche chaque rover sur la base la plus proche.
     pub near: bool,
     pub near_name: String,
@@ -38,6 +41,8 @@ impl Default for Server {
             ban_after: 5,
             ban_secs: 600,
             host_name: "localhost".into(),
+            map_tiles: "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/png".into(),
+            map_attribution: "Fond : IGN".into(),
             near: true,
             near_name: "NEAR".into(),
             near_hysteresis_km: 5.0,

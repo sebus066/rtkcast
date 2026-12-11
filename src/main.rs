@@ -40,6 +40,9 @@ async fn main() {
             util::log(&format!("ATTENTION mountpoint {} : mot de passe en clair, utiliser `rtkcast hash-password`", m.name));
         }
     }
+    for m in cfg.mountpoints.iter().filter(|m| m.lat == 0.0 && m.lon == 0.0) {
+        util::log(&format!("ATTENTION mountpoint {} : lat/lon non renseignés (absent de la carte, ignoré par NEAR)", m.name));
+    }
     for u in &cfg.users {
         if !secret::is_hash(&u.password) {
             util::log(&format!("ATTENTION utilisateur {} : mot de passe en clair, utiliser `rtkcast hash-password`", u.name));

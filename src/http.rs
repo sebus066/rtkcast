@@ -42,9 +42,11 @@ pub async fn handle(mut s: TcpStream, hub: Arc<Hub>) {
 fn status(h: &Hub) -> String {
     let online = h.mounts.values().filter(|m| m.state.lock().unwrap().online).count();
     format!(
-        "{{\"version\":{},\"host\":{},\"uptime\":{},\"mounts_total\":{},\"mounts_online\":{},\"rovers\":{},\"max_rovers\":{},\"bytes_in\":{},\"bytes_out\":{},\"auth\":{}}}",
+        "{{\"version\":{},\"host\":{},\"map_tiles\":{},\"map_attribution\":{},\"uptime\":{},\"mounts_total\":{},\"mounts_online\":{},\"rovers\":{},\"max_rovers\":{},\"bytes_in\":{},\"bytes_out\":{},\"auth\":{}}}",
         json_str(env!("CARGO_PKG_VERSION")),
         json_str(&h.cfg.server.host_name),
+        json_str(&h.cfg.server.map_tiles),
+        json_str(&h.cfg.server.map_attribution),
         h.started.elapsed().as_secs(),
         h.mounts.len(),
         online,

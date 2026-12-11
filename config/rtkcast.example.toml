@@ -12,6 +12,10 @@ base_timeout_secs = 30     # base muette depuis ce délai = hors ligne
 ban_after = 5              # échecs d'authentification avant bannissement
 ban_secs = 600
 host_name = "rtkcast.example.org"
+# Fond de la carte du tableau de bord (modèle de tuiles {z}/{x}/{y}). Par défaut : IGN Plan,
+# sans clé. Vide ("") = pas de fond, seulement les points. Exemple OpenStreetMap :
+# map_tiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+# map_attribution = "© OpenStreetMap"
 near = true                # mountpoint virtuel NEAR : base la plus proche du rover
 near_name = "NEAR"
 near_hysteresis_km = 5.0   # changer de base seulement si la nouvelle est 5 km plus proche

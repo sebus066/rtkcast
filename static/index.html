@@ -12,6 +12,13 @@ h1{font-size:16px;margin:0}.mu{color:var(--mu)}main{padding:20px;max-width:1100p
 .card{overflow-x:auto;padding:0}table{width:100%;border-collapse:collapse}th,td{padding:9px 14px;text-align:left;white-space:nowrap}
 th{color:var(--mu);font-weight:500;border-bottom:1px solid var(--line)}tr+tr td{border-top:1px solid var(--line)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--ko)}.on{background:var(--ok)}
+.map{position:relative;height:380px;overflow:hidden;border-radius:10px;background:#1b2531;touch-action:none;cursor:grab;user-select:none}
+.map:active{cursor:grabbing}.map .tiles{position:absolute;inset:0}.map img{position:absolute;left:0;top:0;width:256px;height:256px;max-width:none;pointer-events:none}
+.map svg{position:absolute;inset:0;width:100%;height:100%}.mapbar{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.mapbar button{width:32px;height:32px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--tx);font-size:16px;cursor:pointer}
+.attr{position:absolute;left:8px;bottom:6px;font-size:11px;background:rgba(14,19,25,.75);padding:1px 6px;border-radius:4px}
+.legend{position:absolute;left:8px;top:8px;font-size:12px;background:rgba(14,19,25,.82);padding:6px 10px;border-radius:6px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 8px}.legend i:first-child{margin-left:0}
 .fix4{color:var(--ok)}.fix5{color:var(--warn)}code{color:var(--ac)}
 </style></head><body>
 <header><h1>RTKcast</h1><span class="mu" id="host"></span></header>
@@ -23,6 +30,10 @@ th{color:var(--mu);font-weight:500;border-bottom:1px solid var(--line)}tr+tr td{
 <div class="tile"><span class="mu">Débit sortant</span><b id="t_out">–</b></div>
 <div class="tile"><span class="mu">Disponibilité</span><b id="t_up">–</b></div>
 </div>
+<h2>Carte</h2><div class="card"><div class="map" id="map"><div class="tiles" id="tiles"></div><svg id="mapsvg"></svg>
+<div class="legend"><i style="background:#3ecf8e"></i>base en ligne<i style="background:#8093a8"></i>base hors ligne<i style="background:#4aa3ff"></i>rover fixe<i style="background:#f5a524"></i>flottant</div>
+<div class="mapbar"><button id="zin" title="Zoom +">+</button><button id="zout" title="Zoom −">−</button><button id="zfit" title="Tout voir">⌖</button></div>
+<div class="attr" id="attr"></div></div></div>
 <h2>Mountpoints</h2><div class="card"><table id="mt"></table></div>
 <h2>Rovers connectés</h2><div class="card"><table id="rv"></table></div>
 </main>
@@ -31,6 +42,76 @@ const $=id=>document.getElementById(id);
 const dur=s=>s<60?s+" s":s<3600?Math.floor(s/60)+" min":s<86400?Math.floor(s/3600)+" h "+Math.floor(s%3600/60)+" min":Math.floor(s/86400)+" j";
 const kb=b=>b<1024?b+" o":b<1048576?(b/1024).toFixed(1)+" Ko":(b/1048576).toFixed(1)+" Mo";
 const fixName={0:"—",1:"autonome",2:"DGPS",4:"RTK fixe",5:"RTK flottant"};
+
+// ------------------------------------------------------------------ carte (Web Mercator, sans bibliothèque)
+const T=256, esc=t=>String(t).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const map={el:$("map"),tiles:$("tiles"),svg:$("mapsvg"),lat:42.5,lon:1.8,z:6,url:"",cache:new Map(),m:[],r:[],fitted:false};
+const px=(lat,lon,z)=>{const s=T*2**z,x=(lon+180)/360*s,sn=Math.sin(lat*Math.PI/180);return [x,(0.5-Math.log((1+sn)/(1-sn))/(4*Math.PI))*s]};
+const unpx=(x,y,z)=>{const s=T*2**z,n=Math.PI-2*Math.PI*y/s;return [180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n))),x/s*360-180]};
+const hasPos=m=>m.lat!==0||m.lon!==0;
+function renderMap(){
+ const w=map.el.clientWidth,h=map.el.clientHeight,z=map.z,n=2**z;
+ const [cx,cy]=px(map.lat,map.lon,z),x0=cx-w/2,y0=cy-h/2;
+ if(map.url){
+  const want=new Set();
+  for(let ty=Math.max(0,Math.floor(y0/T));ty<=Math.min(n-1,Math.floor((y0+h)/T));ty++)
+   for(let tx=Math.floor(x0/T);tx<=Math.floor((x0+w)/T);tx++){
+    const key=z+"/"+tx+"/"+ty;want.add(key);let im=map.cache.get(key);
+    if(!im){im=new Image();im.draggable=false;im.alt="";im.src=map.url.replace("{z}",z).replace("{x}",((tx%n)+n)%n).replace("{y}",ty);map.tiles.appendChild(im);map.cache.set(key,im)}
+    im.style.transform=`translate(${tx*T-x0}px,${ty*T-y0}px)`;
+   }
+  for(const [k,im] of map.cache) if(!want.has(k)){im.remove();map.cache.delete(k)}
+ }
+ const P=(lat,lon)=>{const [x,y]=px(lat,lon,z);return [x-x0,y-y0]};
+ const mpp=lat=>156543.03392*Math.cos(lat*Math.PI/180)/n;
+ const bases=Object.fromEntries(map.m.filter(hasPos).map(m=>[m.name,m]));
+ let g="";
+ for(const m of Object.values(bases)){ // zone RTK d'environ 20 km autour de chaque base
+  const [x,y]=P(m.lat,m.lon),col=m.online?"#3ecf8e":"#8093a8";
+  g+=`<circle cx="${x}" cy="${y}" r="${20000/mpp(m.lat)}" fill="${col}" fill-opacity=".12" stroke="${m.online?"#118a55":"#5c6b7c"}" stroke-width="2" stroke-dasharray="7 5"/>`;
+ }
+ for(const r of map.r){ if(r.lat==null)continue;
+  const [x,y]=P(r.lat,r.lon),b=bases[r.mount.split("→").pop().trim()];
+  if(b){const [bx,by]=P(b.lat,b.lon);g+=`<line x1="${x}" y1="${y}" x2="${bx}" y2="${by}" stroke="#0b57d0" stroke-width="2.5" stroke-linecap="round"/>`}
+ }
+ for(const m of Object.values(bases)){
+  const [x,y]=P(m.lat,m.lon),col=m.online?"#3ecf8e":"#8093a8";
+  g+=`<g><title>${esc(m.name)} — ${m.online?m.rovers+" rover(s)":"hors ligne"}</title><circle cx="${x}" cy="${y}" r="8" fill="${col}" stroke="#0e1319" stroke-width="2"/>
+  <text x="${x+12}" y="${y+4}" fill="#fff" stroke="#0e1319" stroke-width="3" paint-order="stroke" font-size="12" font-weight="600">${esc(m.name)}</text></g>`;
+ }
+ for(const r of map.r){ if(r.lat==null)continue;
+  const [x,y]=P(r.lat,r.lon),col=r.fix==4?"#4aa3ff":r.fix==5?"#f5a524":"#8093a8";
+  g+=`<g><title>${esc(r.user)} → ${esc(r.mount)} · ${esc(fixName[r.fix]||"")}</title><rect x="${x-5}" y="${y-5}" width="10" height="10" transform="rotate(45 ${x} ${y})" fill="${col}" stroke="#0e1319" stroke-width="2"/></g>`;
+ }
+ map.svg.innerHTML=g;
+}
+function fitMap(){
+ const pts=[...map.m.filter(hasPos).map(m=>[m.lat,m.lon]),...map.r.filter(r=>r.lat!=null).map(r=>[r.lat,r.lon])];
+ if(!pts.length)return false;
+ const w=map.el.clientWidth-140,h=map.el.clientHeight-100;
+ for(let z=14;z>=3;z--){
+  const q=pts.map(p=>px(p[0],p[1],z)),xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);
+  const bw=Math.max(...xs)-Math.min(...xs),bh=Math.max(...ys)-Math.min(...ys);
+  // les zones de 20 km autour des bases comptent aussi
+  if((bw<=w&&bh<=h)||z==3){map.z=z;[map.lat,map.lon]=unpx((Math.max(...xs)+Math.min(...xs))/2,(Math.max(...ys)+Math.min(...ys))/2,z);break}
+ }
+ return true;
+}
+function zoomAt(mx,my,dz){
+ const w=map.el.clientWidth,h=map.el.clientHeight,z=map.z,nz=Math.max(3,Math.min(18,z+dz));if(nz==z)return;
+ const [cx,cy]=px(map.lat,map.lon,z),wx=cx-w/2+mx,wy=cy-h/2+my,k=2**(nz-z);
+ [map.lat,map.lon]=unpx(wx*k-(mx-w/2),wy*k-(my-h/2),nz);map.z=nz;renderMap();
+}
+let drag=null;
+map.el.addEventListener("pointerdown",e=>{if(e.target.closest(".mapbar"))return;drag={x:e.clientX,y:e.clientY};map.el.setPointerCapture(e.pointerId)});
+map.el.addEventListener("pointermove",e=>{if(!drag)return;
+ const [cx,cy]=px(map.lat,map.lon,map.z);[map.lat,map.lon]=unpx(cx-(e.clientX-drag.x),cy-(e.clientY-drag.y),map.z);drag={x:e.clientX,y:e.clientY};renderMap()});
+map.el.addEventListener("pointerup",()=>drag=null);
+map.el.addEventListener("wheel",e=>{e.preventDefault();const b=map.el.getBoundingClientRect();zoomAt(e.clientX-b.left,e.clientY-b.top,e.deltaY<0?1:-1)},{passive:false});
+$("zin").onclick=()=>zoomAt(map.el.clientWidth/2,map.el.clientHeight/2,1);
+$("zout").onclick=()=>zoomAt(map.el.clientWidth/2,map.el.clientHeight/2,-1);
+$("zfit").onclick=()=>{fitMap();renderMap()};
+window.addEventListener("resize",renderMap);
 let prev=null;
 async function tick(){
  try{
@@ -43,6 +124,9 @@ async function tick(){
   if(prev){const dt=(now-prev.t)/1000;
    $("t_in").textContent=kb((s.bytes_in-prev.i)/dt|0)+"/s";$("t_out").textContent=kb((s.bytes_out-prev.o)/dt|0)+"/s";}
   prev={t:now,i:s.bytes_in,o:s.bytes_out};
+  map.url=s.map_tiles;$("attr").textContent=s.map_attribution;map.m=m;map.r=r;
+  if(!map.fitted&&fitMap())map.fitted=true;
+  renderMap();
   $("mt").innerHTML="<tr><th>Mountpoint<th>État<th>Rovers<th>En ligne depuis<th>Trames<th>CRC faux<th>Messages</tr>"+
    m.map(x=>`<tr><td><code>${x.name}</code> <span class=mu>${x.identifier}</span><td><span class="dot ${x.online?"on":""}"></span>${x.online?"en ligne":"hors ligne"}<td>${x.rovers}<td>${x.online?dur(x.uptime):"–"}<td>${x.frames}<td>${x.crc_errors}<td class=mu>${Object.keys(x.messages).join(" ")}`).join("");
   $("rv").innerHTML="<tr><th>Utilisateur<th>Mountpoint<th>Solution<th>Position<th>Durée<th>Reçu<th>Retards</tr>"+
