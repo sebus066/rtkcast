@@ -19,6 +19,11 @@ pub struct Server {
     pub ban_secs: u64,
     /// Nom affiché dans la sourcetable.
     pub host_name: String,
+    /// Mountpoint virtuel qui branche chaque rover sur la base la plus proche.
+    pub near: bool,
+    pub near_name: String,
+    /// Un rover ne change de base que si la nouvelle est plus proche de cette distance (km).
+    pub near_hysteresis_km: f64,
 }
 
 impl Default for Server {
@@ -33,6 +38,9 @@ impl Default for Server {
             ban_after: 5,
             ban_secs: 600,
             host_name: "localhost".into(),
+            near: true,
+            near_name: "NEAR".into(),
+            near_hysteresis_km: 5.0,
         }
     }
 }
@@ -90,6 +98,9 @@ impl Config {
         let cfg: Config = toml::from_str(&txt).map_err(|e| format!("{path} : {e}"))?;
         if cfg.mountpoints.is_empty() {
             return Err("aucun [[mountpoint]] dans la configuration".into());
+        }
+        if cfg.server.near && cfg.mountpoints.iter().any(|m| m.name == cfg.server.near_name) {
+            return Err(format!("le nom {} est réservé au mountpoint automatique (server.near_name)", cfg.server.near_name));
         }
         Ok(cfg)
     }

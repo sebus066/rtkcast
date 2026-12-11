@@ -124,6 +124,23 @@ pub fn sourcetable(hub: &Hub, v2: bool) -> String {
             if hub.auth_required() { "B" } else { "N" },
         ));
     }
+    if hub.cfg.server.near {
+        let on: Vec<_> = hub.mounts.values().filter(|m| m.state.lock().unwrap().online).collect();
+        if !on.is_empty() {
+            let n = on.len() as f64;
+            let (lat, lon) = (on.iter().map(|m| m.cfg.lat).sum::<f64>() / n, on.iter().map(|m| m.cfg.lon).sum::<f64>() / n);
+            body.push_str(&format!(
+                "STR;{};Base la plus proche;{};;2;{};NET;{};{:.2};{:.2};1;1;caster;none;{};N;9600;\r\n",
+                hub.cfg.server.near_name,
+                on[0].cfg.format,
+                on[0].cfg.nav_system,
+                on[0].cfg.country,
+                lat,
+                lon,
+                if hub.auth_required() { "B" } else { "N" },
+            ));
+        }
+    }
     body.push_str("ENDSOURCETABLE\r\n");
     let first = if v2 { "HTTP/1.1 200 OK" } else { "SOURCETABLE 200 OK" };
     format!(
@@ -252,7 +269,9 @@ async fn run_source(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, mount: Arc<Moun
 async fn rover(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request) {
     let v2 = req.v2();
     let mount_name = req.mount().to_string();
-    let Some(mount) = hub.mounts.get(&mount_name).cloned() else {
+    let near = hub.cfg.server.near && mount_name == hub.cfg.server.near_name;
+    let fixed = if near { None } else { hub.mounts.get(&mount_name).cloned() };
+    if !near && fixed.is_none() {
         // Les clients v1 reçoivent la sourcetable quand le mountpoint n'existe pas.
         let out = if v2 {
             "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n".to_string()
@@ -261,7 +280,7 @@ async fn rover(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request) {
         };
         let _ = s.write_all(out.as_bytes()).await;
         return;
-    };
+    }
     let mut user = String::from("-");
     if hub.auth_required() {
         let ok = match req.basic() {
@@ -279,7 +298,7 @@ async fn rover(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request) {
         }
         hub.auth_ok(ip);
     }
-    let guard = match hub.register(&user, &mount, ip) {
+    let mut guard = match hub.register(&user, fixed.as_ref(), &mount_name, ip) {
         Ok(g) => g,
         Err(why) => {
             log(&format!("REFUS {ip} {mount_name} : {why}"));
@@ -294,22 +313,30 @@ async fn rover(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request) {
     } else {
         b"ICY 200 OK\r\n\r\n"
     };
-    // On s'abonne avant de lire les messages mémorisés pour ne rien perdre.
-    let mut rx = mount.tx.subscribe();
-    let statics: Vec<Bytes> = mount.state.lock().unwrap().statics.values().cloned().collect();
     if wr.write_all(header).await.is_err() {
         return;
     }
-    for f in statics {
-        if wr.write_all(&f).await.is_err() {
-            return;
+    // Base suivie et abonnement à son flux. Pour NEAR, rien tant que le rover n'a pas
+    // envoyé sa position GGA. On s'abonne avant de lire les messages mémorisés.
+    let mut cur: Option<Arc<Mount>> = None;
+    let mut rx: Option<tokio::sync::broadcast::Receiver<Bytes>> = None;
+    if let Some(m) = fixed {
+        rx = Some(m.tx.subscribe());
+        let statics: Vec<Bytes> = m.state.lock().unwrap().statics.values().cloned().collect();
+        for f in statics {
+            if wr.write_all(&f).await.is_err() {
+                return;
+            }
         }
+        cur = Some(m);
     }
     log(&format!("ROVER {user}@{ip} -> {mount_name}"));
 
     let mut inbuf = [0u8; 512];
     let mut line: Vec<u8> = Vec::new();
+    let mut tick = tokio::time::interval(Duration::from_secs(2));
     loop {
+        let mut reeval = false;
         tokio::select! {
             r = rd.read(&mut inbuf) => match r {
                 Ok(0) | Err(_) => break,
@@ -319,6 +346,7 @@ async fn rover(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request) {
                         if let Ok(txt) = std::str::from_utf8(&line[..p]) {
                             if let Some(g) = parse_gga(txt.trim()) {
                                 *rv.gga.lock().unwrap() = Some(g);
+                                reeval = true;
                             }
                         }
                         line.drain(..=p);
@@ -326,7 +354,12 @@ async fn rover(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request) {
                     if line.len() > 1024 { line.clear(); }
                 }
             },
-            f = rx.recv() => match f {
+            f = async {
+                match rx.as_mut() {
+                    Some(r) => r.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => match f {
                 Ok(frame) => {
                     let w = tokio::time::timeout(Duration::from_secs(10), wr.write_all(&frame)).await;
                     if !matches!(w, Ok(Ok(()))) { break; }
@@ -335,6 +368,29 @@ async fn rover(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request) {
                 }
                 Err(RecvError::Lagged(n)) => { rv.lagged.fetch_add(n, Relaxed); }
                 Err(RecvError::Closed) => break,
+            },
+            _ = tick.tick(), if near => { reeval = true; }
+        }
+
+        // NEAR : choisir ou changer de base selon la dernière position connue.
+        if near && reeval {
+            let g = *rv.gga.lock().unwrap();
+            if let Some(g) = g {
+                if let Some(best) = hub.nearest(g.lat, g.lon, cur.as_ref()) {
+                    if !cur.as_ref().is_some_and(|c| Arc::ptr_eq(c, &best)) {
+                        // Abonnement d'abord, puis messages mémorisés : on ne perd aucune trame.
+                        rx = Some(best.tx.subscribe());
+                        let statics: Vec<Bytes> = best.state.lock().unwrap().statics.values().cloned().collect();
+                        for f in statics {
+                            if wr.write_all(&f).await.is_err() {
+                                return;
+                            }
+                        }
+                        guard.attach(&best);
+                        log(&format!("NEAR {user}@{ip} -> {} ({:.1} km)", best.cfg.name, Hub::distance_km(g.lat, g.lon, best.cfg.lat, best.cfg.lon)));
+                        cur = Some(best);
+                    }
+                }
             }
         }
     }

@@ -104,7 +104,7 @@ fn rovers(h: &Hub) -> String {
                 "{{\"id\":{},\"user\":{},\"mount\":{},\"ip\":{},\"uptime\":{},\"bytes_out\":{},\"lagged\":{},{}}}",
                 r.id,
                 json_str(&r.user),
-                json_str(&r.mount),
+                json_str(&r.mount.lock().unwrap()),
                 json_str(&r.ip.to_string()),
                 r.since.elapsed().as_secs(),
                 r.bytes_out.load(Relaxed),

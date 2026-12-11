@@ -10,6 +10,9 @@ base_timeout_secs = 30     # base muette depuis ce délai = hors ligne
 ban_after = 5              # échecs d'authentification avant bannissement
 ban_secs = 600
 host_name = "caster.example.org"
+near = true                # mountpoint virtuel NEAR : base la plus proche du rover
+near_name = "NEAR"
+near_hysteresis_km = 5.0   # changer de base seulement si la nouvelle est 5 km plus proche
 
 # Une base = un mountpoint. La base s'y connecte avec source_password.
 [[mountpoint]]

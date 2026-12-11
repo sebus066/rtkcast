@@ -52,6 +52,11 @@ name = "ERR01"
 source_password = "srcpw"
 lat = 42.0
 lon = 1.0
+[[mountpoint]]
+name = "FONT01"
+source_password = "srcpw2"
+lat = 42.5
+lon = 2.0
 [[user]]
 name = "rov"
 password = "pw"
@@ -126,6 +131,55 @@ try:
     r1.settimeout(3); got = b""
     while len(got) < len(f): got += r1.recv(4096)
     check("rover v1 reçoit le flux de la base v2 chunked", got == f)
+
+
+    # ---- NEAR : le rover suit la base la plus proche de sa position GGA
+    r1.close(); r2.close(); time.sleep(0.3)
+    b3 = conn(); b3.sendall(b"SOURCE srcpw2 /FONT01\r\n\r\n"); b3.recv(100)
+
+    def types(data):
+        out, i = set(), 0
+        while i + 6 <= len(data):
+            if data[i] != 0xD3: i += 1; continue
+            n = ((data[i+1] & 3) << 8) | data[i+2]
+            if i + n + 6 > len(data): break
+            out.add((data[i+3] << 4) | (data[i+4] >> 4)); i += n + 6
+        return out
+
+    def pump(rs, secs, a=True, b=True):
+        got, end = b"", time.time() + secs
+        rs.settimeout(0.05)
+        while time.time() < end:
+            if a:
+                fa = frame(1074, 30); b2.sendall(b"%x\r\n" % len(fa) + fa + b"\r\n")
+            if b:
+                b3.sendall(frame(1084, 30))
+            try: got += rs.recv(65536)
+            except socket.timeout: pass
+            time.sleep(0.1)
+        return got
+
+    s = conn(); s.sendall(b"GET / HTTP/1.0\r\n\r\n"); t = s.recv(4096)
+    check("sourcetable annonce NEAR", b"STR;NEAR;" in t)
+
+    rn = conn(); rn.sendall(f"GET /NEAR HTTP/1.0\r\nAuthorization: {basic('rov','pw')}\r\n\r\n".encode())
+    check("NEAR accepté", readhead(rn).startswith(b"ICY 200 OK"))
+    check("NEAR sans GGA : rien reçu", types(pump(rn, 0.5)) == set())
+    rn.sendall(b"$GNGGA,123519,4200.6000,N,00100.6000,E,4,12,0.8,1200.0,M,,,,*47\r\n")
+    ty = types(pump(rn, 0.8))
+    check("NEAR près de ERR01 : flux de ERR01 seulement", 1074 in ty and 1084 not in ty)
+    check("api : rover affiché sur NEAR → ERR01", any("ERR01" in x["mount"] and "NEAR" in x["mount"] for x in api("rovers")))
+    check("compteur de rovers de ERR01", api("mountpoints")[0]["rovers"] == 1)
+    rn.sendall(b"$GNGGA,123520,4230.0000,N,00200.0000,E,4,12,0.8,1200.0,M,,,,*47\r\n")
+    ty = types(pump(rn, 1.0))
+    check("NEAR déplacé près de FONT01 : bascule", 1084 in ty)
+    ty = types(pump(rn, 0.8))
+    check("après bascule : plus que FONT01", 1084 in ty and 1074 not in ty)
+    check("compteurs après bascule", [m["rovers"] for m in api("mountpoints")] == [0, 1])
+    b3.close()
+    ty = types(pump(rn, 3.5, b=False))
+    check("FONT01 tombe : retour sur ERR01", 1074 in ty)
+    rn.close()
 
     # bannissement après 3 échecs
     for _ in range(3):
