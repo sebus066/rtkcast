@@ -70,6 +70,7 @@ max_connections = 2
 """
 tmp = tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False); tmp.write(cfg); tmp.close()
 proc = subprocess.Popen([BIN, "--config", tmp.name], stderr=subprocess.DEVNULL)
+extra, extra_files = [], []
 try:
     for _ in range(50):
         try: conn().close(); break
@@ -194,10 +195,122 @@ try:
     check("FONT01 tombe : retour sur ERR01", 1074 in ty)
     rn.close()
 
+    # ---- relais amont : RTKcast B se connecte à RTKcast A (et à un faux caster chunked)
+    import threading
+    fake = {"auth": [], "paths": [], "gga": []}
+    def fake_server():
+        srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 22150)); srv.listen(5)
+        def handle(c):
+            try:
+                buf = b""
+                while b"\r\n\r\n" not in buf: buf += c.recv(1024)
+                head = buf.split(b"\r\n\r\n")[0].decode()
+                path = head.split("\r\n")[0].split()[1]
+                hd = {h.split(":", 1)[0].lower(): h.split(":", 1)[1].strip() for h in head.split("\r\n")[1:] if ":" in h}
+                fake["paths"].append(path); fake["auth"].append(hd.get("authorization", ""))
+                if path != "/UP":
+                    c.sendall(b"HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n"); return
+                c.sendall(b"HTTP/1.1 200 OK\r\nNtrip-Version: Ntrip/2.0\r\nTransfer-Encoding: chunked\r\n\r\n")
+                c.settimeout(0.2)
+                for _ in range(120):
+                    f = frame(1084, 40); w = b"%x\r\n" % len(f) + f + b"\r\n"
+                    c.sendall(w[:20]); time.sleep(0.02); c.sendall(w[20:])   # chunk coupé en deux
+                    try:
+                        d = c.recv(4096)
+                        if not d: break
+                        fake["gga"] += [l for l in d.decode(errors="ignore").split("\r\n") if l.startswith("$")]
+                    except socket.timeout: pass
+                    time.sleep(0.2)
+            except Exception: pass
+            finally: c.close()
+        while True:
+            c, _ = srv.accept(); threading.Thread(target=handle, args=(c,), daemon=True).start()
+    threading.Thread(target=fake_server, daemon=True).start()
+
+    cfgb = f"""
+[server]
+ntrip_port = 22102
+http_port = 28081
+base_timeout_secs = 2
+[[mountpoint]]
+name = "RELAY"
+upstream = "ntrip://rov:pw@127.0.0.1:{NT}/ERR01"
+lat = 42.0
+lon = 1.0
+[[mountpoint]]
+name = "FAKE"
+upstream = "ntrip://u:p%40ss@127.0.0.1:22150/UP"
+upstream_send_gga = true
+lat = 42.4417
+lon = 2.0292
+[[mountpoint]]
+name = "DENIED"
+upstream = "ntrip://u:p@127.0.0.1:22150/NOPE"
+[[mountpoint]]
+name = "MISS"
+upstream = "ntrip://rov:pw@127.0.0.1:{NT}/NOPE"
+"""
+    tb = tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False); tb.write(cfgb); tb.close()
+    procb = subprocess.Popen([BIN, "--config", tb.name], stderr=subprocess.DEVNULL); extra.append(procb); extra_files.append(tb.name)
+    def apib(p): return json.load(urllib.request.urlopen(f"http://127.0.0.1:28081/api/{p}"))
+    def connb():
+        return socket.create_connection(("127.0.0.1", 22102), timeout=5)
+    def mnt(n): return {m["name"]: m for m in apib("mountpoints")}[n]
+    abase = {"s": b2, "chunked": True}
+    def feed():
+        f = frame(1074, 30)
+        abase["s"].sendall((b"%x\r\n" % len(f) + f + b"\r\n") if abase["chunked"] else f)
+    def wait(cond, secs):
+        end = time.time() + secs
+        while time.time() < end:
+            feed()
+            try:
+                if cond(): return True
+            except Exception: pass
+            time.sleep(0.2)
+        return False
+    for _ in range(50):
+        try: connb().close(); break
+        except OSError: time.sleep(0.1)
+
+    check("relais A→B : en ligne dès les premières trames", wait(lambda: mnt("RELAY")["online"], 6))
+    check("relais FAKE (chunked) : en ligne", wait(lambda: mnt("FAKE")["online"], 6))
+    raw = json.dumps(apib("mountpoints")) + json.dumps(apib("status"))
+    check("api : adresse amont sans identifiants", mnt("RELAY")["upstream"] == f"127.0.0.1:{NT}/ERR01" and "pw" not in raw and "p@ss" not in raw and "p%40ss" not in raw)
+    check("relais refusé/inconnu : hors ligne", not mnt("DENIED")["online"] and not mnt("MISS")["online"])
+
+    rb = connb(); rb.sendall(b"GET /RELAY HTTP/1.0\r\n\r\n"); check("rover sur le relais", readhead(rb).startswith(b"ICY 200"))
+    got = b""; rb.settimeout(0.3); end = time.time() + 4
+    while 1074 not in types(got) and time.time() < end:
+        feed()
+        try: got += rb.recv(65536)
+        except socket.timeout: pass
+    check("le rover du relais reçoit le flux de la base de A", 1074 in types(got))
+
+    rf = connb(); rf.sendall(b"GET /FAKE HTTP/1.0\r\n\r\n"); readhead(rf); rf.settimeout(0.5)
+    time.sleep(0.8); gotf = b""
+    try: gotf = rf.recv(65536)
+    except socket.timeout: pass
+    check("flux chunked découpé du faux caster rediffusé", 1084 in types(gotf))
+    check("identifiants décodés (%40) envoyés en Basic", base64.b64encode(b"u:p@ss").decode() in " ".join(fake["auth"]))
+    gl = [l for l in fake["gga"] if l.startswith("$GPGGA")]
+    ok_cs = bool(gl) and all(int(l.split("*")[1], 16) == __import__("functools").reduce(lambda a, c: a ^ ord(c), l[1:].split("*")[0], 0) for l in gl)
+    check("GGA envoyée au caster amont (checksum valide)", ok_cs and "4226.5020" in gl[0])
+
+    x = connb(); x.sendall(b"SOURCE srcpw /RELAY\r\n\r\n"); check("base locale refusée sur un mountpoint relayé", b"relayed" in x.recv(100))
+
+    # perte puis retour de la base chez A : B se remet en ligne tout seul
+    abase["s"].close()
+    check("base de A tombée : le relais passe hors ligne", wait_off := (lambda: (time.sleep(3.5), not mnt("RELAY")["online"])[1])())
+    nb = conn(); nb.sendall(b"SOURCE srcpw /ERR01\r\n\r\n"); nb.recv(100); abase.update(s=nb, chunked=False)
+    check("base de A de retour : le relais se reconnecte", wait(lambda: mnt("RELAY")["online"], 12))
+
     # bannissement après 5 échecs
     for _ in range(5):
         s = conn(); s.sendall(b"GET /ERR01 HTTP/1.0\r\nAuthorization: " + basic("a", "b").encode() + b"\r\n\r\n"); s.recv(100)
     s = conn(); s.sendall(b"GET /ERR01 HTTP/1.0\r\n\r\n"); check("IP bannie après 5 échecs", b"403" in s.recv(100))
 finally:
-    proc.terminate(); proc.wait(); os.unlink(tmp.name)
+    for p_ in [proc] + extra: p_.terminate(); p_.wait()
+    for f_ in [tmp.name] + extra_files: os.unlink(f_)
 print("\nÉCHEC" if check.bad else "\nTout est OK"); sys.exit(1 if check.bad else 0)

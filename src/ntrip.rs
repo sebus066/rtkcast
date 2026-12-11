@@ -55,7 +55,7 @@ impl Request {
     }
 }
 
-async fn read_head(s: &mut TcpStream) -> Option<(String, Vec<u8>)> {
+pub(crate) async fn read_head(s: &mut TcpStream) -> Option<(String, Vec<u8>)> {
     let mut buf = Vec::with_capacity(512);
     let mut tmp = [0u8; 1024];
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -158,6 +158,10 @@ async fn source_v1(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request, re
         let _ = s.write_all(b"ERROR - Mount Point Invalid\r\n").await;
         return;
     };
+    if mount.cfg.upstream.is_some() {
+        let _ = s.write_all(b"ERROR - Mount Point is relayed\r\n").await;
+        return;
+    }
     if !hub.verify(Some(&mount.cfg.source_password), &pass).await {
         hub.auth_failed(ip);
         let _ = s.write_all(b"ERROR - Bad Password\r\n").await;
@@ -172,6 +176,10 @@ async fn source_v2(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request, re
         let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n").await;
         return;
     };
+    if mount.cfg.upstream.is_some() {
+        let _ = s.write_all(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n").await;
+        return;
+    }
     let ok = match req.basic() {
         Some((_, p)) => hub.verify(Some(&mount.cfg.source_password), &p).await,
         None => false,
@@ -186,7 +194,7 @@ async fn source_v2(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request, re
     run_source(s, ip, hub, mount, rest, chunked, true).await;
 }
 
-fn ingest(hub: &Hub, mount: &Mount, parser: &mut Parser, frames: &mut Vec<Frame>, data: &[u8]) {
+pub(crate) fn ingest(hub: &Hub, mount: &Mount, parser: &mut Parser, frames: &mut Vec<Frame>, data: &[u8]) {
     parser.push(data, frames);
     hub.bytes_in.fetch_add(data.len() as u64, Relaxed);
     let mut st = mount.state.lock().unwrap();

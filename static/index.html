@@ -128,7 +128,7 @@ async function tick(){
   if(!map.fitted&&fitMap())map.fitted=true;
   renderMap();
   $("mt").innerHTML="<tr><th>Mountpoint<th>État<th>Rovers<th>En ligne depuis<th>Trames<th>CRC faux<th>Messages</tr>"+
-   m.map(x=>`<tr><td><code>${x.name}</code> <span class=mu>${x.identifier}</span><td><span class="dot ${x.online?"on":""}"></span>${x.online?"en ligne":"hors ligne"}<td>${x.rovers}<td>${x.online?dur(x.uptime):"–"}<td>${x.frames}<td>${x.crc_errors}<td class=mu>${Object.keys(x.messages).join(" ")}`).join("");
+   m.map(x=>`<tr><td><code>${x.name}</code> <span class=mu>${x.upstream?"relais de "+esc(x.upstream):x.identifier}</span><td><span class="dot ${x.online?"on":""}"></span>${x.online?"en ligne":"hors ligne"}<td>${x.rovers}<td>${x.online?dur(x.uptime):"–"}<td>${x.frames}<td>${x.crc_errors}<td class=mu>${Object.keys(x.messages).join(" ")}`).join("");
   $("rv").innerHTML="<tr><th>Utilisateur<th>Mountpoint<th>Solution<th>Position<th>Durée<th>Reçu<th>Retards</tr>"+
    (r.length?r.map(x=>`<tr><td>${x.user}<td><code>${x.mount}</code><td class="fix${x.fix}">${x.fix==null?"—":fixName[x.fix]||x.fix}<td>${x.lat==null?"—":x.lat.toFixed(5)+", "+x.lon.toFixed(5)}<td>${dur(x.uptime)}<td>${kb(x.bytes_out)}<td>${x.lagged}`).join(""):"<tr><td class=mu>aucun rover");
  }catch(e){$("host").textContent="serveur injoignable"}

@@ -11,6 +11,7 @@ Caster NTRIP v1 et v2 léger, écrit de zéro en Rust. Il reçoit les correction
 - mots de passe hachés en argon2id (rovers et bases), vérification limitée à 4 calculs simultanés, délai identique pour un identifiant inconnu
 - comptes rovers, droits par mountpoint, limite de connexions par compte, bannissement des IP qui échouent
 - mountpoint virtuel `NEAR` : le rover envoie sa position GGA et le caster le branche sur la base en ligne la plus proche, puis le bascule s'il se déplace (avec hystérésis) ou si sa base tombe
+- mode relais : un mountpoint peut être alimenté par un autre caster (`upstream = "ntrip://…"`) au lieu d'une base locale ; reconnexion automatique, flux chunked géré, GGA optionnelle
 - tableau de bord web avec carte (déplacement, zoom) : bases en ligne ou hors ligne avec leur zone d'environ 20 km, rovers colorés selon la solution (fixe ou flottant) et reliés à leur base ; moteur de carte écrit sans bibliothèque
 - API JSON (`/api/status`, `/api/mountpoints`, `/api/rovers`)
 
@@ -26,6 +27,23 @@ ou avec Docker (image `scratch`, quelques Mo) :
 ```bash
 docker compose up -d --build
 ```
+
+### Relais amont
+
+Un mountpoint peut reprendre le flux d'un autre caster, par exemple pour décharger ta box ou pour ouvrir un caster public à côté de ton caster maison : un seul flux sort de chez toi, et le relais le redistribue à tous ses rovers.
+
+```toml
+[[mountpoint]]
+name = "ERR01"
+upstream = "ntrip://relais:motdepasse@maison.exemple.org:2101/ERR01"
+lat = 42.44
+lon = 2.03
+# upstream_send_gga = true   # si le caster amont exige une GGA (utilise lat/lon ci-dessus)
+```
+
+RTKcast se connecte comme un rover (NTRIP v2, Basic), rediffuse le flux et se reconnecte seul avec un délai croissant (1 s à 30 s). Le mountpoint n'apparaît « en ligne » (sourcetable, carte) qu'à la première trame reçue, pas dès l'ouverture de la connexion. Un mountpoint relayé n'accepte pas de base locale, et n'a pas de `source_password`. Les caractères spéciaux d'un identifiant ou mot de passe s'écrivent en `%XX` (`@` = `%40`). Sur le tableau de bord, le mountpoint indique « relais de hôte:port/MOUNT », sans les identifiants.
+
+Le mot de passe de l'URL doit rester en clair dans le TOML, puisqu'il sert à s'authentifier chez l'autre caster : limite les droits du fichier (`chmod 600`). Pas de TLS entre les deux casters.
 
 ### Carte
 
@@ -70,7 +88,7 @@ python3 tests/e2e.py  # lance RTKcast et simule base v1/v2 et rovers
 
 Fait : relais, sourcetable, mountpoints multiples (TOML), parseur RTCM3, NTRIP v2, authentification, API et tableau de bord, mountpoint `NEAR`, mots de passe argon2.
 
-À faire : mode relais amont (`upstream`), image multi-architecture (arm64).
+À faire : image multi-architecture (arm64), à tester avec Docker.
 
 ## Licence
 

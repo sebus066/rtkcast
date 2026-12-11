@@ -54,7 +54,14 @@ impl Default for Server {
 pub struct MountCfg {
     pub name: String,
     /// Mot de passe que la base doit présenter pour alimenter ce mountpoint.
+    #[serde(default)]
     pub source_password: String,
+    /// Relais : au lieu d'attendre une base, ce mountpoint se connecte comme rover à un autre
+    /// caster, `ntrip://utilisateur:motdepasse@hôte:port/MOUNT`, et rediffuse son flux.
+    pub upstream: Option<String>,
+    /// Envoie périodiquement une GGA (position lat/lon du mountpoint) au caster amont.
+    #[serde(default)]
+    pub upstream_send_gga: bool,
     pub identifier: Option<String>,
     #[serde(default = "d_format")]
     pub format: String,
@@ -106,6 +113,20 @@ impl Config {
         }
         if cfg.server.near && cfg.mountpoints.iter().any(|m| m.name == cfg.server.near_name) {
             return Err(format!("le nom {} est réservé au mountpoint automatique (server.near_name)", cfg.server.near_name));
+        }
+        for m in &cfg.mountpoints {
+            match &m.upstream {
+                Some(u) => {
+                    crate::upstream::Upstream::parse(u).map_err(|e| format!("mountpoint {} : upstream : {e}", m.name))?;
+                    if m.upstream_send_gga && m.lat == 0.0 && m.lon == 0.0 {
+                        return Err(format!("mountpoint {} : upstream_send_gga demande lat et lon", m.name));
+                    }
+                }
+                None if m.source_password.is_empty() => {
+                    return Err(format!("mountpoint {} : source_password manquant (ou upstream)", m.name));
+                }
+                None => {}
+            }
         }
         let secrets = cfg.mountpoints.iter().map(|m| (format!("mountpoint {}", m.name), &m.source_password))
             .chain(cfg.users.iter().map(|u| (format!("utilisateur {}", u.name), &u.password)));

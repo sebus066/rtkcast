@@ -71,7 +71,7 @@ fn mountpoints(h: &Hub) -> String {
         let msgs: Vec<String> = st.types.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect();
         let _ = write!(
             o,
-            "{{\"name\":{},\"identifier\":{},\"online\":{},\"uptime\":{},\"idle\":{},\"rovers\":{},\"frames\":{},\"bytes\":{},\"crc_errors\":{},\"lat\":{},\"lon\":{},\"source_ip\":{},\"messages\":{{{}}}}}",
+            "{{\"name\":{},\"identifier\":{},\"online\":{},\"uptime\":{},\"idle\":{},\"rovers\":{},\"frames\":{},\"bytes\":{},\"crc_errors\":{},\"lat\":{},\"lon\":{},\"source_ip\":{},\"upstream\":{},\"messages\":{{{}}}}}",
             json_str(&m.cfg.name),
             json_str(m.cfg.identifier.as_deref().unwrap_or(&m.cfg.name)),
             st.online,
@@ -84,6 +84,7 @@ fn mountpoints(h: &Hub) -> String {
             m.cfg.lat,
             m.cfg.lon,
             st.source_ip.map(|i| json_str(&i.to_string())).unwrap_or("null".into()),
+            m.cfg.upstream.as_deref().and_then(|u| crate::upstream::Upstream::parse(u).ok()).map(|u| json_str(&u.display())).unwrap_or("null".into()),
             msgs.join(",")
         );
     }

@@ -32,6 +32,14 @@ lat = 42.00
 lon = 1.00
 # max_rovers = 50
 
+# Relais : ce mountpoint reprend le flux d'un autre caster (pas de source_password).
+# [[mountpoint]]
+# name = "RELAIS01"
+# upstream = "ntrip://utilisateur:motdepasse@autre.caster.org:2101/MOUNT"   # %40 pour un @
+# upstream_send_gga = false   # true : envoie une GGA avec lat/lon ci-dessous
+# lat = 42.00
+# lon = 1.00
+
 # Sans aucun [[user]], les rovers se connectent sans identifiant.
 [[user]]
 name = "rover1"

@@ -3,6 +3,7 @@ mod http;
 mod hub;
 mod ntrip;
 mod rtcm;
+mod upstream;
 mod secret;
 mod util;
 
@@ -36,7 +37,7 @@ async fn main() {
     };
     let s = cfg.server.clone();
     for m in &cfg.mountpoints {
-        if !secret::is_hash(&m.source_password) {
+        if m.upstream.is_none() && !secret::is_hash(&m.source_password) {
             util::log(&format!("ATTENTION mountpoint {} : mot de passe en clair, utiliser `rtkcast hash-password`", m.name));
         }
     }
@@ -60,6 +61,9 @@ async fn main() {
         if hub.auth_required() { "activée" } else { "désactivée" }
     ));
 
+    for m in hub.mounts.values().filter(|m| m.cfg.upstream.is_some()) {
+        tokio::spawn(upstream::run(hub.clone(), m.clone()));
+    }
     let h = hub.clone();
     tokio::spawn(async move { serve(ntrip_l, h, true).await });
     let h = hub.clone();
