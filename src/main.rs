@@ -3,6 +3,7 @@ mod http;
 mod hub;
 mod ntrip;
 mod rtcm;
+mod secret;
 mod util;
 
 use std::sync::Arc;
@@ -10,13 +11,17 @@ use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() {
+    if std::env::args().nth(1).as_deref() == Some("hash-password") {
+        hash_password_cmd();
+        return;
+    }
     let mut path = "config/caster.toml".to_string();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--config" | "-c" => path = args.next().unwrap_or(path),
             "--help" | "-h" => {
-                println!("caster [--config fichier.toml]");
+                println!("caster [--config fichier.toml]\ncaster hash-password [mot_de_passe]   (sans argument : lu sur l'entrée standard)");
                 return;
             }
             _ => {}
@@ -30,6 +35,16 @@ async fn main() {
         }
     };
     let s = cfg.server.clone();
+    for m in &cfg.mountpoints {
+        if !secret::is_hash(&m.source_password) {
+            util::log(&format!("ATTENTION mountpoint {} : mot de passe en clair, utiliser `caster hash-password`", m.name));
+        }
+    }
+    for u in &cfg.users {
+        if !secret::is_hash(&u.password) {
+            util::log(&format!("ATTENTION utilisateur {} : mot de passe en clair, utiliser `caster hash-password`", u.name));
+        }
+    }
     let hub = hub::Hub::new(cfg);
 
     let ntrip_l = bind(&s.bind, s.ntrip_port).await;
@@ -75,4 +90,23 @@ async fn serve(l: TcpListener, hub: Arc<hub::Hub>, ntrip: bool) {
             Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
         }
     }
+}
+
+/// `caster hash-password [mot de passe]` : affiche le haché à mettre dans le TOML.
+fn hash_password_cmd() {
+    let pw = match std::env::args().nth(2) {
+        Some(p) => p,
+        None => {
+            let mut l = String::new();
+            if std::io::stdin().read_line(&mut l).is_err() {
+                std::process::exit(1);
+            }
+            l.trim_end_matches(['\r', '\n']).to_string()
+        }
+    };
+    if pw.is_empty() {
+        eprintln!("mot de passe vide");
+        std::process::exit(1);
+    }
+    println!("{}", secret::hash(&pw));
 }

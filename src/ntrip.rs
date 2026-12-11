@@ -158,7 +158,7 @@ async fn source_v1(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request, re
         let _ = s.write_all(b"ERROR - Mount Point Invalid\r\n").await;
         return;
     };
-    if !ct_eq(&mount.cfg.source_password, &pass) {
+    if !hub.verify(Some(&mount.cfg.source_password), &pass).await {
         hub.auth_failed(ip);
         let _ = s.write_all(b"ERROR - Bad Password\r\n").await;
         return;
@@ -172,7 +172,10 @@ async fn source_v2(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request, re
         let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n").await;
         return;
     };
-    let ok = req.basic().map(|(_, p)| ct_eq(&mount.cfg.source_password, &p)).unwrap_or(false);
+    let ok = match req.basic() {
+        Some((_, p)) => hub.verify(Some(&mount.cfg.source_password), &p).await,
+        None => false,
+    };
     if !ok {
         hub.auth_failed(ip);
         let _ = s.write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"NTRIP\"\r\nConnection: close\r\n\r\n").await;
@@ -283,13 +286,13 @@ async fn rover(mut s: TcpStream, ip: IpAddr, hub: Arc<Hub>, req: Request) {
     }
     let mut user = String::from("-");
     if hub.auth_required() {
-        let ok = match req.basic() {
-            Some((u, p)) if hub.check_user(&u, &p, &mount_name).is_ok() => {
+        let mut ok = false;
+        if let Some((u, p)) = req.basic() {
+            if hub.check_user(&u, &p, &mount_name).await {
                 user = u;
-                true
+                ok = true;
             }
-            _ => false,
-        };
+        }
         if !ok {
             hub.auth_failed(ip);
             log(&format!("AUTH refus {ip} sur {mount_name}"));

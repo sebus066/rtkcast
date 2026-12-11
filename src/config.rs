@@ -102,6 +102,13 @@ impl Config {
         if cfg.server.near && cfg.mountpoints.iter().any(|m| m.name == cfg.server.near_name) {
             return Err(format!("le nom {} est réservé au mountpoint automatique (server.near_name)", cfg.server.near_name));
         }
+        let secrets = cfg.mountpoints.iter().map(|m| (format!("mountpoint {}", m.name), &m.source_password))
+            .chain(cfg.users.iter().map(|u| (format!("utilisateur {}", u.name), &u.password)));
+        for (what, pw) in secrets {
+            if crate::secret::is_hash(pw) && !crate::secret::valid_hash(pw) {
+                return Err(format!("{what} : haché argon2 invalide (le recopier en entier avec `caster hash-password`)"));
+            }
+        }
         Ok(cfg)
     }
 }

@@ -40,12 +40,18 @@ def check(name, cond):
     if not cond: check.bad += 1
 check.bad = 0
 
+subprocess.run(["cargo", "build", "-q"], cwd=ROOT, check=True)
+BIN = os.path.join(ROOT, "target/debug/caster")
+def argon(pw): return subprocess.run([BIN, "hash-password", pw], capture_output=True, text=True, check=True).stdout.strip()
+H_ROVER, H_SRC2 = argon("pw"), argon("srcpw2")
+assert H_ROVER.startswith("$argon2id$") and H_ROVER != argon("pw")
+
 cfg = f"""
 [server]
 ntrip_port = {NT}
 http_port = {HT}
 base_timeout_secs = 2
-ban_after = 3
+ban_after = 5
 ban_secs = 60
 [[mountpoint]]
 name = "ERR01"
@@ -54,17 +60,16 @@ lat = 42.0
 lon = 1.0
 [[mountpoint]]
 name = "FONT01"
-source_password = "srcpw2"
+source_password = "{H_SRC2}"
 lat = 42.5
 lon = 2.0
 [[user]]
 name = "rov"
-password = "pw"
+password = "{H_ROVER}"
 max_connections = 2
 """
 tmp = tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False); tmp.write(cfg); tmp.close()
-subprocess.run(["cargo", "build", "-q"], cwd=ROOT, check=True)
-proc = subprocess.Popen([os.path.join(ROOT, "target/debug/caster"), "--config", tmp.name], stderr=subprocess.DEVNULL)
+proc = subprocess.Popen([BIN, "--config", tmp.name], stderr=subprocess.DEVNULL)
 try:
     for _ in range(50):
         try: conn().close(); break
@@ -88,6 +93,12 @@ try:
 
     # rover sans identifiants -> 401
     s = conn(); s.sendall(b"GET /ERR01 HTTP/1.0\r\n\r\n"); check("rover sans auth refusé", b"401" in s.recv(200))
+
+    # secrets hachés argon2 : mauvais mot de passe refusé, bon mot de passe accepté
+    s = conn(); s.sendall(f"GET /ERR01 HTTP/1.0\r\nAuthorization: {basic('rov','faux')}\r\n\r\n".encode())
+    check("rover : mauvais mot de passe (haché) refusé", b"401" in s.recv(200))
+    s = conn(); s.sendall(f"GET /ERR01 HTTP/1.0\r\nAuthorization: {basic('inconnu','pw')}\r\n\r\n".encode())
+    check("rover : identifiant inconnu refusé", b"401" in s.recv(200))
 
     # rover v1 : reçoit tout de suite 1005 + 1033 mémorisés, puis le flux
     r1 = conn(); r1.sendall(f"GET /ERR01 HTTP/1.0\r\nAuthorization: {basic('rov','pw')}\r\n\r\n".encode())
@@ -135,7 +146,8 @@ try:
 
     # ---- NEAR : le rover suit la base la plus proche de sa position GGA
     r1.close(); r2.close(); time.sleep(0.3)
-    b3 = conn(); b3.sendall(b"SOURCE srcpw2 /FONT01\r\n\r\n"); b3.recv(100)
+    x = conn(); x.sendall(b"SOURCE srcpw /FONT01\r\n\r\n"); check("base : mot de passe haché, mauvais refusé", b"Bad Password" in x.recv(100))
+    b3 = conn(); b3.sendall(b"SOURCE srcpw2 /FONT01\r\n\r\n"); check("base : mot de passe haché accepté", b3.recv(100).startswith(b"ICY 200"))
 
     def types(data):
         out, i = set(), 0
@@ -181,10 +193,10 @@ try:
     check("FONT01 tombe : retour sur ERR01", 1074 in ty)
     rn.close()
 
-    # bannissement après 3 échecs
-    for _ in range(3):
+    # bannissement après 5 échecs
+    for _ in range(5):
         s = conn(); s.sendall(b"GET /ERR01 HTTP/1.0\r\nAuthorization: " + basic("a", "b").encode() + b"\r\n\r\n"); s.recv(100)
-    s = conn(); s.sendall(b"GET /ERR01 HTTP/1.0\r\n\r\n"); check("IP bannie après 3 échecs", b"403" in s.recv(100))
+    s = conn(); s.sendall(b"GET /ERR01 HTTP/1.0\r\n\r\n"); check("IP bannie après 5 échecs", b"403" in s.recv(100))
 finally:
     proc.terminate(); proc.wait(); os.unlink(tmp.name)
 print("\nÉCHEC" if check.bad else "\nTout est OK"); sys.exit(1 if check.bad else 0)

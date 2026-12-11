@@ -8,6 +8,7 @@ Caster NTRIP v1 et v2 léger, écrit de zéro en Rust. Il reçoit les correction
 - parseur RTCM 3 avec contrôle CRC-24Q ; le dernier 1005/1006/1033… est rejoué aux nouveaux rovers, qui n'attendent pas 10 s
 - un rover lent ne gêne jamais les autres (canal `broadcast`, trames en retard sautées)
 - base muette pendant `base_timeout_secs` : mountpoint hors ligne
+- mots de passe hachés en argon2id (rovers et bases), vérification limitée à 4 calculs simultanés, délai identique pour un identifiant inconnu
 - comptes rovers, droits par mountpoint, limite de connexions par compte, bannissement des IP qui échouent
 - mountpoint virtuel `NEAR` : le rover envoie sa position GGA et le caster le branche sur la base en ligne la plus proche, puis le bascule s'il se déplace (avec hystérésis) ou si sa base tombe
 - tableau de bord web et API JSON (`/api/status`, `/api/mountpoints`, `/api/rovers`)
@@ -24,6 +25,25 @@ ou avec Docker (image `scratch`, quelques Mo) :
 ```bash
 docker compose up -d --build
 ```
+
+### Mots de passe
+
+Générer un haché argon2id et le coller à la place du mot de passe, dans `[[user]]` (`password`) ou `[[mountpoint]]` (`source_password`) :
+
+```bash
+caster hash-password            # lit le mot de passe sur l'entrée standard (hors historique du shell)
+cargo run --release -- hash-password
+```
+
+```toml
+[[user]]
+name = "rover1"
+password = "$argon2id$v=19$m=19456,t=2,p=1$..."
+```
+
+Un mot de passe en clair fonctionne encore, avec un avertissement au démarrage. Un haché mal recopié empêche le démarrage. Les rovers qui se reconnectent ne refont pas le calcul : les mots de passe déjà validés sont mémorisés en RAM (empreinte à clé aléatoire, vidée à l'arrêt).
+
+Limite du protocole : NTRIP v1 et le Basic Auth envoient le mot de passe tel quel sur le réseau. Le hachage protège le fichier de configuration, pas le trajet ; pour le trajet, il faudrait TLS (un reverse proxy).
 
 Côté base : serveur, port 2101, mountpoint `BASE01`, mot de passe `source_password`.
 Côté rover : même serveur, mountpoint `BASE01`, identifiant et mot de passe d'un `[[user]]`.
@@ -43,11 +63,9 @@ python3 tests/e2e.py  # lance le caster et simule base v1/v2 et rovers
 
 ## État et suite prévue
 
-Fait : relais, sourcetable, mountpoints multiples (TOML), parseur RTCM3, NTRIP v2, authentification, API et tableau de bord, mountpoint `NEAR`.
+Fait : relais, sourcetable, mountpoints multiples (TOML), parseur RTCM3, NTRIP v2, authentification, API et tableau de bord, mountpoint `NEAR`, mots de passe argon2.
 
-À faire : mots de passe hachés (argon2), mode relais amont (`upstream`), carte des bases, image multi-architecture (arm64).
-
-Les mots de passe sont pour l'instant en clair dans le fichier TOML : ne pas le publier.
+À faire : mode relais amont (`upstream`), carte des bases, image multi-architecture (arm64).
 
 ## Licence
 

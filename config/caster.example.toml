@@ -1,4 +1,6 @@
 # Copier ce fichier en config/caster.toml et changer TOUS les mots de passe.
+# Les mots de passe peuvent être hachés : `caster hash-password` affiche la valeur
+# $argon2id$... à coller à la place du texte en clair.
 
 [server]
 bind = "0.0.0.0"

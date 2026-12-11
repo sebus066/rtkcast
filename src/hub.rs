@@ -1,12 +1,14 @@
 //! État partagé : mountpoints, rovers connectés, bannissements.
 use crate::config::*;
 use bytes::Bytes;
+use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, HashMap};
+use std::hash::BuildHasher;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, Semaphore};
 
 #[derive(Default)]
 pub struct MountState {
@@ -58,6 +60,11 @@ pub struct Hub {
     pub started: Instant,
     pub bytes_in: AtomicU64,
     pub bytes_out: AtomicU64,
+    /// Vérifications argon2 : au plus 4 à la fois (chacune prend ~19 Mio), résultats positifs mémorisés.
+    verify_sem: Semaphore,
+    verify_cache: Mutex<HashMap<u64, u64>>,
+    hasher: RandomState,
+    dummy_hash: String,
 }
 
 /// Les types dont le dernier exemplaire est mémorisé pour les nouveaux arrivants.
@@ -91,6 +98,10 @@ impl Hub {
             started: Instant::now(),
             bytes_in: AtomicU64::new(0),
             bytes_out: AtomicU64::new(0),
+            verify_sem: Semaphore::new(4),
+            verify_cache: Mutex::new(HashMap::new()),
+            hasher: RandomState::new(),
+            dummy_hash: crate::secret::hash("inconnu"),
         })
     }
 
@@ -121,16 +132,41 @@ impl Hub {
         self.bans.lock().unwrap().remove(&ip);
     }
 
-    /// Vérifie identifiant, mot de passe et droit sur le mountpoint.
-    pub fn check_user(&self, user: &str, pass: &str, mount: &str) -> Result<(), ()> {
-        let mut found = false;
-        for u in &self.cfg.users {
-            // On parcourt tout le monde pour ne pas révéler quel identifiant existe.
-            if crate::util::ct_eq(&u.name, user) & crate::util::ct_eq(&u.password, pass) {
-                found = u.mounts.is_empty() || u.mounts.iter().any(|m| m == mount);
-            }
+    /// Compare un mot de passe fourni au secret stocké (haché argon2 ou texte en clair).
+    /// `stored = None` (identifiant inconnu) fait quand même un calcul argon2, pour que
+    /// la durée de la réponse ne révèle pas si l'identifiant existe.
+    pub async fn verify(self: &Arc<Self>, stored: Option<&str>, password: &str) -> bool {
+        let Some(stored) = stored else {
+            self.run_argon2(self.dummy_hash.clone(), password).await;
+            return false;
+        };
+        if !crate::secret::is_hash(stored) {
+            return crate::util::ct_eq(stored, password);
         }
-        if found { Ok(()) } else { Err(()) }
+        // Les connexions de rovers se répètent : on mémorise (empreinte aléatoire par
+        // processus) les mots de passe déjà validés pour ne pas refaire argon2 à chaque fois.
+        let (k, v) = (self.hasher.hash_one(stored), self.hasher.hash_one(password));
+        if self.verify_cache.lock().unwrap().get(&k) == Some(&v) {
+            return true;
+        }
+        let ok = self.run_argon2(stored.to_string(), password).await;
+        if ok {
+            self.verify_cache.lock().unwrap().insert(k, v);
+        }
+        ok
+    }
+
+    async fn run_argon2(&self, stored: String, password: &str) -> bool {
+        let Ok(_permit) = self.verify_sem.acquire().await else { return false };
+        let pw = password.to_string();
+        tokio::task::spawn_blocking(move || crate::secret::verify_hash(&stored, &pw)).await.unwrap_or(false)
+    }
+
+    /// Vérifie identifiant, mot de passe et droit sur le mountpoint.
+    pub async fn check_user(self: &Arc<Self>, user: &str, pass: &str, mount: &str) -> bool {
+        let u = self.cfg.users.iter().find(|u| u.name == user);
+        let ok = self.verify(u.map(|u| u.password.as_str()), pass).await;
+        ok && u.is_some_and(|u| u.mounts.is_empty() || u.mounts.iter().any(|m| m == mount))
     }
 
     /// Distance en km entre deux positions (haversine).
