@@ -126,6 +126,7 @@ try:
     check("api rovers (2, fix RTK)", len(rv) == 2 and any(x["fix"] == 4 for x in rv))
     check("api mountpoints", mt["online"] and mt["frames"] == 3 and 1077 in map(int, mt["messages"]) and mt["rovers"] == 2)
     check("api status", st["mounts_online"] == 1 and st["rovers"] == 2)
+    check("api status : fond de carte", api("status")["map_tiles"].startswith("https://") and "{z}" in api("status")["map_tiles"])
     check("page web", b"RTKcast" in urllib.request.urlopen(f"http://127.0.0.1:{HT}/").read())
 
     # base morte : plus aucune donnée pendant base_timeout_secs

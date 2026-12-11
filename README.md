@@ -11,7 +11,8 @@ Caster NTRIP v1 et v2 léger, écrit de zéro en Rust. Il reçoit les correction
 - mots de passe hachés en argon2id (rovers et bases), vérification limitée à 4 calculs simultanés, délai identique pour un identifiant inconnu
 - comptes rovers, droits par mountpoint, limite de connexions par compte, bannissement des IP qui échouent
 - mountpoint virtuel `NEAR` : le rover envoie sa position GGA et le caster le branche sur la base en ligne la plus proche, puis le bascule s'il se déplace (avec hystérésis) ou si sa base tombe
-- tableau de bord web et API JSON (`/api/status`, `/api/mountpoints`, `/api/rovers`)
+- tableau de bord web avec carte (déplacement, zoom) : bases en ligne ou hors ligne avec leur zone d'environ 20 km, rovers colorés selon la solution (fixe ou flottant) et reliés à leur base ; moteur de carte écrit sans bibliothèque
+- API JSON (`/api/status`, `/api/mountpoints`, `/api/rovers`)
 
 ## Lancer
 
@@ -25,6 +26,10 @@ ou avec Docker (image `scratch`, quelques Mo) :
 ```bash
 docker compose up -d --build
 ```
+
+### Carte
+
+Le tableau de bord place les bases avec leurs `lat`/`lon` du TOML et les rovers avec la position GGA qu'ils envoient. Le fond vient par défaut de l'IGN (Plan IGN, sans clé) ; c'est le navigateur qui charge les tuiles, pas le caster. Pour un autre fond, ou aucun, régler `map_tiles` et `map_attribution` dans `[server]` (voir `config/rtkcast.example.toml`). Le fond nécessite un accès internet côté navigateur ; sans lui, les points s'affichent quand même.
 
 ### Mots de passe
 
@@ -65,7 +70,7 @@ python3 tests/e2e.py  # lance RTKcast et simule base v1/v2 et rovers
 
 Fait : relais, sourcetable, mountpoints multiples (TOML), parseur RTCM3, NTRIP v2, authentification, API et tableau de bord, mountpoint `NEAR`, mots de passe argon2.
 
-À faire : mode relais amont (`upstream`), carte des bases, image multi-architecture (arm64).
+À faire : mode relais amont (`upstream`), image multi-architecture (arm64).
 
 ## Licence
 
