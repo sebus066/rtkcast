@@ -24,6 +24,60 @@ th{color:var(--mu);font-weight:500;border-bottom:1px solid var(--line)}tr+tr td{
 button{background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}
 button:hover{border-color:var(--ac)}.bad{color:var(--ko)}
 .fix4{color:var(--ok)}.fix5{color:var(--warn)}code{color:var(--ac)}
+/* ---- administration ---- */
+[hidden]{display:none!important}
+.adm{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.adm input,.adm select{background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:inherit;min-width:0;width:100%;transition:border-color .15s,box-shadow .15s}
+.adm input[type=checkbox]{width:auto;accent-color:var(--ac)}
+.adm input:focus,.adm select:focus{outline:none;border-color:var(--ac);box-shadow:0 0 0 3px rgba(74,163,255,.15)}
+.adm input::placeholder{color:#4f6175}
+.adm-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.sect-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--mu)}
+.pill.ok::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.pill.ok{color:var(--ok);border-color:#1f5c43;background:rgba(62,207,142,.08)}
+.pill.warn{color:var(--warn);border-color:#6b4a12;background:rgba(245,165,36,.08)}
+.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:6px;background:rgba(74,163,255,.12);color:var(--ac)}
+.badge.warn{background:rgba(245,165,36,.12);color:var(--warn)}
+.tabs{display:flex;gap:4px;padding:0 12px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:12px 10px;color:var(--mu);white-space:nowrap}
+.tab:hover{color:var(--tx);border-color:transparent}
+.tab.on{color:var(--tx);border-bottom-color:var(--ac)}
+.pane{padding:20px 18px}
+.pane h3{margin:0 0 4px;font-size:15px;font-weight:600}
+.pane h3.mt{margin-top:26px}
+.lead{color:var(--mu);margin:0 0 18px;font-size:13px}
+.group{margin-bottom:20px}
+.group h4{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mu);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu);min-width:0}
+.field.full{grid-column:1/-1}
+.check{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--tx);cursor:pointer}
+.inline{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.inline input{width:auto;min-width:170px}
+.inline input[type=number]{width:110px;min-width:0}
+.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px;padding-top:16px;border-top:1px solid var(--line)}
+.btn-p{background:var(--ac);border-color:var(--ac);color:#06121f;font-weight:600;padding:7px 14px}
+.btn-p:hover{filter:brightness(1.1);border-color:var(--ac)}
+.btn-g{background:transparent}
+.btn-d{color:#f08a8a}
+.btn-d:hover{border-color:var(--ko);color:var(--ko)}
+.btn-sm{padding:4px 10px;font-size:12.5px}
+.err{color:var(--ko);font-size:13px}
+.note{font-size:12px;color:var(--mu);margin:14px 0 0}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+.tbl{border-collapse:collapse}
+.tbl th{background:rgba(255,255,255,.025);font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;padding:10px 14px}
+.tbl td{padding:11px 14px}
+.tbl tbody tr:hover td{background:rgba(74,163,255,.04)}
+.right{text-align:right;white-space:nowrap}
+.login{padding:26px 22px;max-width:420px;margin:0 auto}
+.login h3{margin:0 0 4px;font-size:16px}
+.login .field{margin-bottom:16px}
+.toast{position:fixed;right:20px;bottom:20px;max-width:360px;padding:12px 16px;border-radius:10px;background:var(--card);border:1px solid var(--ok);color:var(--tx);box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:13px;z-index:20;transition:opacity .4s,transform .4s}
+.toast.err{border-color:var(--ko)}
+.toast.out{opacity:0;transform:translateY(8px)}
+@media(max-width:600px){.pane{padding:16px 14px}.grid{grid-template-columns:1fr}.inline input{min-width:0;width:100%}.inline input[type=number]{width:100%}}
 </style></head><body>
 <header><h1>RTKcast</h1><span class="mu" id="host"></span></header>
 <main>
@@ -40,7 +94,7 @@ button:hover{border-color:var(--ac)}.bad{color:var(--ko)}
 <div class="attr" id="attr"></div></div></div>
 <h2>Mountpoints</h2><div class="card"><table id="mt"></table></div>
 <h2>Rovers connectés</h2><div class="card"><table id="rv"></table></div>
-<h2>Réglages</h2><div class="card" style="padding:14px" id="adm"></div>
+<h2>Administration</h2><div class="adm" id="adm"></div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -138,79 +192,129 @@ async function tick(){
    (r.length?r.map(x=>`<tr><td>${x.user}<td><code>${x.mount}</code><td class="fix${x.fix}">${x.fix==null?"—":fixName[x.fix]||x.fix}<td>${x.lat==null?"—":x.lat.toFixed(5)+", "+x.lon.toFixed(5)}<td>${dur(x.uptime)}<td>${kb(x.bytes_out)}<td>${x.lagged}`).join(""):"<tr><td class=mu>aucun rover");
  }catch(e){$("host").textContent="serveur injoignable"}
 }
-// ------------------------------------------------------------------ réglages (session administrateur)
+// ------------------------------------------------------------------ administration (session administrateur)
 const post=(url,data)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(data)})
   .then(async r=>({ok:r.ok,j:await r.json().catch(()=>({}))}));
-const GRID="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px";
+let adminTab="serveur";
+function toast(msg,err){
+ const t=document.createElement("div");t.className="toast"+(err?" err":"");t.textContent=msg;document.body.appendChild(t);
+ setTimeout(()=>t.classList.add("out"),4200);setTimeout(()=>t.remove(),4700);
+}
+const inp=(name,val="",ph="",extra="")=>`<input name="${name}" value="${esc(val??"")}" placeholder="${esc(ph)}" ${extra}>`;
+const numIn=(name,val,ph="")=>`<input name="${name}" type="number" min="1" value="${val??""}" placeholder="${esc(ph)}">`;
+const field=(label,input,attr="",cls="")=>`<label class="field ${cls}" ${attr}><span>${label}</span>${input}</label>`;
+const check=(name,on,label)=>`<label class="check"><input type="checkbox" name="${name}"${on?" checked":""}> <span>${label}</span></label>`;
+const tabs=[["serveur","Serveur"],["montages","Points de montage"],["rovers","Rovers"],["securite","Sécurité"]];
+const pane=(k,html)=>`<section class="pane" data-panel="${k}"${adminTab===k?"":" hidden"}>${html}</section>`;
+
 async function admin(){
  const box=$("adm");
  const s=await fetch("/api/admin/session").then(r=>r.json()).catch(()=>null);
- if(!s){box.textContent="serveur injoignable";return}
- if(!s.enabled){box.innerHTML='<span class=mu>Réglages désactivés : ajoute une section <code>[admin]</code> avec un mot de passe haché dans rtkcast.toml, puis redémarre.</span>';return}
+ if(!s){box.innerHTML='<div class="pane"><p class="err">Serveur injoignable.</p></div>';return}
+ if(!s.enabled){box.innerHTML='<div class="pane"><h3>Administration désactivée</h3><p class="lead">Ajoute une section <code>[admin]</code> avec un mot de passe haché dans <code>rtkcast.toml</code>, puis redémarre le caster.</p></div>';return}
  if(!s.admin){
-  box.innerHTML='<form id="lg" class=row><label>Mot de passe administrateur <input type=password name=password autocomplete=current-password required></label> <button>Se connecter</button> <span id="lgerr" class=bad></span></form>';
+  box.innerHTML=`<form id="lg" class="login"><h3>Accès administrateur</h3><p class="lead">Connexion requise pour modifier les réglages.</p>
+   ${field("Mot de passe",'<input name="password" type="password" autocomplete="current-password" required>')}
+   <div class="actions"><button class="btn-p">Se connecter</button><span id="lgerr" class="err"></span></div></form>`;
   $("lg").onsubmit=async e=>{e.preventDefault();const r=await post("/api/admin/login",Object.fromEntries(new FormData(e.target)));
    if(r.ok)admin();else $("lgerr").textContent=r.j.error||"échec"};
   return;
  }
  const [users,cfg]=await Promise.all(["users","config"].map(x=>fetch("/api/admin/"+x).then(r=>r.json())));
- if(!Array.isArray(users)||!cfg||!cfg.server){box.textContent="lecture des réglages impossible";return}
+ if(!Array.isArray(users)||!cfg||!cfg.server){box.innerHTML='<div class="pane"><p class="err">Lecture des réglages impossible.</p></div>';return}
  const S=cfg.server, mounts=cfg.mountpoints;
  const save=async(url,data,errEl)=>{
   const r=await post(url,data);
   if(!r.ok){errEl.textContent=r.j.error||"échec";return}
-  if(r.j.restart){
-   box.insertAdjacentHTML("afterbegin",'<p style="color:#7ee787">Enregistré. Le caster redémarre : la page se rechargera dans quelques secondes.</p>');
-   setTimeout(()=>location.reload(),6000);
-  } else admin();
+  if(r.j.restart){toast("Enregistré. Le caster redémarre, la page va se recharger.");setTimeout(()=>location.reload(),6000)}
+  else{toast("Enregistré");admin()}
  };
- box.innerHTML=`<div class=row style="justify-content:space-between"><b>Réglages du caster</b><button id="lo">Se déconnecter</button></div>
- <h2>Serveur</h2>
- <form id="srv" style="${GRID}">
-  <label>Nom d'hôte <input name=host_name value="${esc(S.host_name)}"></label>
-  <label>Rovers max (total) <input name=max_rovers type=number min=1 value="${S.max_rovers}"></label>
-  <label>Délai base muette (s) <input name=base_timeout_secs type=number min=1 value="${S.base_timeout_secs}"></label>
-  <label>Échecs avant bannissement <input name=ban_after type=number min=1 value="${S.ban_after}"></label>
-  <label>Durée du bannissement (s) <input name=ban_secs type=number min=1 value="${S.ban_secs}"></label>
-  <label><input type=checkbox name=near ${S.near?"checked":""}> Point de montage NEAR activé</label>
-  <label>Nom du point NEAR <input name=near_name value="${esc(S.near_name)}"></label>
-  <label>Hystérésis NEAR (km) <input name=near_hysteresis_km value="${S.near_hysteresis_km}"></label>
-  <label>Tuiles de carte <input name=map_tiles value="${esc(S.map_tiles)}"></label>
-  <label>Attribution de la carte <input name=map_attribution value="${esc(S.map_attribution)}"></label>
-  <div><button>Enregistrer et redémarrer</button> <span class=bad id="srverr"></span></div>
- </form>
- <p class=mu style="font-size:12px">Adresse d'écoute ${esc(S.bind)}, NTRIP ${S.ntrip_port}, web ${S.http_port}. Ces ports se modifient dans rtkcast.toml.</p>
- <h2>Points de montage</h2>
- <table><tr><th>Nom<th>Type<th>Position<th>Rovers max<th></tr>
- ${mounts.map(m=>`<tr><td><code>${esc(m.name)}</code> <span class=mu>${esc(m.identifier)}</span><td>${m.relay?"relais de "+esc(m.relay_src):"base"}<td>${m.lat||m.lon?m.lat.toFixed(4)+", "+m.lon.toFixed(4):'<span class=bad>non renseignée</span>'}<td>${m.max_rovers==null?"illimité":m.max_rovers}<td><button data-medit="${esc(m.name)}">Modifier</button> <button data-mdel="${esc(m.name)}">Supprimer</button>`).join("")||"<tr><td class=mu>aucun point de montage"}
- </table>
- <h3>Ajouter ou modifier un point de montage</h3>
- <form id="mnt" style="${GRID}">
-  <label>Nom <input name=name required pattern="[A-Za-z0-9._-]{1,32}" placeholder="ELLO"></label>
-  <label>Type <select name=mode><option value=base>Base (reçoit une station)</option><option value=relais>Relais (autre caster)</option></select></label>
-  <label>Libellé <input name=identifier placeholder="UM980 Ello"></label>
-  <label>Latitude <input name=lat inputmode=decimal placeholder="42.44"></label>
-  <label>Longitude <input name=lon inputmode=decimal placeholder="2.03"></label>
-  <label>Rovers max (vide = illimité) <input name=max_rovers type=number min=1></label>
-  <label data-base>Mot de passe de la base <input name=source_password type=password autocomplete=new-password placeholder="6 caractères min. (vide = inchangé)"></label>
-  <label data-relais style="display:none">Adresse du caster amont <input name=upstream placeholder="ntrip://utilisateur:motdepasse@hôte:2101/MOUNT (vide = inchangé)"></label>
-  <div data-relais style="display:none;grid-column:1/-1"><button type=button id=uplist>Lister les points de l'amont</button> <select id=upsel style="display:none;max-width:100%"></select> <span class=mu id=upinfo></span></div>
-  <label data-relais style="display:none"><input type=checkbox name=upstream_send_gga> Envoyer ma position (GGA) à l'amont</label>
-  <div><button>Enregistrer et redémarrer</button> <button type=button id=mreset>Nouveau</button> <span class=bad id="mnterr"></span></div>
- </form>
- <h2>Rovers</h2>
- <table><tr><th>Identifiant<th>Connexions max<th>Points de montage<th></tr>`+
- users.map(u=>`<tr><td><code>${esc(u.name)}</code><td>${u.max_connections}<td class=mu>${u.mounts.length?esc(u.mounts.join(", ")):"tous"}<td><button data-pw="${esc(u.name)}">Mot de passe</button> <button data-del="${esc(u.name)}">Supprimer</button>`).join("")+
- `</table><h3>Ajouter un rover</h3><form id="addu" class=row>
-  <input name=name placeholder="identifiant" required>
-  <input name=password type=password placeholder="mot de passe (6 car. min)" required autocomplete=new-password>
-  <input name=max_connections type=number min=1 value=3 style="width:80px">
-  <input name=mounts placeholder="montages (vide = tous)">
-  <button>Ajouter</button> <span id="adderr" class=bad></span></form>
- <h2>Mot de passe administrateur</h2>
- <form id="apw" class=row><input name=password type=password minlength=8 required autocomplete=new-password placeholder="8 caractères min.">
-  <button>Changer et redémarrer</button> <span class=bad id="apwerr"></span></form>
- <p class=mu style="font-size:12px">Les mots de passe sont envoyés au caster, qui ne garde que leur haché. Modifier un point de montage ou le serveur redémarre le caster ; les rovers se reconnectent tout seuls.</p>`;
+ box.innerHTML=`
+ <div class="adm-head">
+  <div class="sect-title"><b>Administration</b><span class="pill ok">Connecté</span></div>
+  <button class="btn-g btn-sm" id="lo">Se déconnecter</button>
+ </div>
+ <nav class="tabs">${tabs.map(([k,l])=>`<button class="tab${adminTab===k?" on":""}" data-tab="${k}">${l}</button>`).join("")}</nav>
+ ${pane("serveur",`
+  <h3>Paramètres du serveur</h3>
+  <p class="lead">Ces réglages redémarrent le caster ; les rovers se reconnectent seuls.</p>
+  <form id="srv">
+   <div class="group"><h4>Identité</h4><div class="grid">${field("Nom d'hôte",inp("host_name",S.host_name))}</div></div>
+   <div class="group"><h4>Capacité et sécurité</h4><div class="grid">
+    ${field("Rovers max (total)",numIn("max_rovers",S.max_rovers))}
+    ${field("Délai base muette (s)",numIn("base_timeout_secs",S.base_timeout_secs))}
+    ${field("Échecs avant bannissement",numIn("ban_after",S.ban_after))}
+    ${field("Durée du bannissement (s)",numIn("ban_secs",S.ban_secs))}
+   </div></div>
+   <div class="group"><h4>Point NEAR</h4><div class="grid">
+    <div class="field full">${check("near",S.near,"Point de montage NEAR activé")}</div>
+    ${field("Nom du point NEAR",inp("near_name",S.near_name))}
+    ${field("Hystérésis (km)",inp("near_hysteresis_km",S.near_hysteresis_km))}
+   </div></div>
+   <div class="group"><h4>Carte</h4><div class="grid">
+    ${field("Tuiles",inp("map_tiles",S.map_tiles),"","full")}
+    ${field("Attribution",inp("map_attribution",S.map_attribution))}
+   </div></div>
+   <div class="actions"><button class="btn-p">Enregistrer et redémarrer</button><span class="err" id="srverr"></span></div>
+  </form>
+  <p class="note">Écoute ${esc(S.bind)} · NTRIP ${S.ntrip_port} · web ${S.http_port}. Ces ports se modifient dans rtkcast.toml.</p>`)}
+ ${pane("montages",`
+  <h3>Points de montage</h3>
+  <p class="lead">Une base reçoit les corrections de ta station. Un relais reprend le flux d'un autre caster.</p>
+  <div class="tblwrap"><table class="tbl">
+   <thead><tr><th>Nom<th>Type<th>Position<th>Rovers max<th></tr></thead>
+   <tbody>${mounts.map(m=>`<tr>
+    <td><code>${esc(m.name)}</code>${m.identifier?` <span class="mu">${esc(m.identifier)}</span>`:""}
+    <td>${m.relay?`<span class="badge warn">Relais</span> <span class="mu">${esc(m.relay_src)}</span>`:'<span class="badge">Base</span>'}
+    <td>${m.lat||m.lon?m.lat.toFixed(4)+", "+m.lon.toFixed(4):'<span class="pill warn">non renseignée</span>'}
+    <td>${m.max_rovers==null?"illimité":m.max_rovers}
+    <td class="right"><button class="btn-sm" data-medit="${esc(m.name)}">Modifier</button> <button class="btn-sm btn-d" data-mdel="${esc(m.name)}">Supprimer</button>`).join("")||'<tr><td colspan="5" class="mu">Aucun point de montage</td></tr>'}</tbody>
+  </table></div>
+  <h3 class="mt">Ajouter ou modifier</h3>
+  <form id="mnt">
+   <div class="grid">
+    ${field("Nom",inp("name","","ELLO",'required pattern="[A-Za-z0-9._-]{1,32}"'))}
+    ${field("Type",'<select name="mode"><option value="base">Base (reçoit une station)</option><option value="relais">Relais (autre caster)</option></select>')}
+    ${field("Libellé",inp("identifier","","UM980 Ello"))}
+    ${field("Latitude",inp("lat","","42.44",'inputmode="decimal"'))}
+    ${field("Longitude",inp("lon","","2.03",'inputmode="decimal"'))}
+    ${field("Rovers max (vide = illimité)",numIn("max_rovers",""))}
+    ${field("Mot de passe de la base",inp("source_password","","6 caractères min. (vide = inchangé)",'type="password" autocomplete="new-password"'),'data-base')}
+    ${field("Adresse du caster amont",inp("upstream","","ntrip://utilisateur:motdepasse@hôte:2101/MOUNT",'autocomplete="off"'),'data-relais style="display:none"',"full")}
+    <div class="field full" data-relais style="display:none"><span>Point de montage de l'amont</span><div class="inline"><button type="button" class="btn-sm" id="uplist">Lister les points de l'amont</button><select id="upsel" style="display:none"></select><span class="mu" id="upinfo"></span></div></div>
+    <div class="field full" data-relais style="display:none">${check("upstream_send_gga",false,"Envoyer ma position (GGA) à l'amont")}</div>
+   </div>
+   <div class="actions"><button class="btn-p">Enregistrer et redémarrer</button><button type="button" class="btn-g btn-sm" id="mreset">Nouveau</button><span class="err" id="mnterr"></span></div>
+  </form>`)}
+ ${pane("rovers",`
+  <h3>Rovers</h3>
+  <p class="lead">Comptes utilisés par les rovers. Changer un mot de passe ne coupe pas les rovers déjà connectés.</p>
+  <div class="tblwrap"><table class="tbl">
+   <thead><tr><th>Identifiant<th>Connexions max<th>Points de montage<th></tr></thead>
+   <tbody>${users.map(u=>`<tr><td><code>${esc(u.name)}</code><td>${u.max_connections}<td>${u.mounts.length?`<span class="mu">${esc(u.mounts.join(", "))}</span>`:'<span class="badge">tous</span>'}<td class="right"><button class="btn-sm" data-pw="${esc(u.name)}">Mot de passe</button> <button class="btn-sm btn-d" data-del="${esc(u.name)}">Supprimer</button>`).join("")||'<tr><td colspan="4" class="mu">Aucun rover</td></tr>'}</tbody>
+  </table></div>
+  <h3 class="mt">Ajouter un rover</h3>
+  <form id="addu" class="inline">
+   ${inp("name","","identifiant",'required')}
+   ${inp("password","","mot de passe (6 car. min)",'type="password" required autocomplete="new-password"')}
+   ${numIn("max_connections",3,"connexions")}
+   ${inp("mounts","","montages (vide = tous)")}
+   <button class="btn-p">Ajouter</button><span class="err" id="adderr"></span>
+  </form>`)}
+ ${pane("securite",`
+  <h3>Mot de passe administrateur</h3>
+  <p class="lead">Protège cette page. Au moins 8 caractères. Le caster redémarre après le changement.</p>
+  <form id="apw" class="inline">
+   ${inp("password","","8 caractères min.",'type="password" minlength="8" required autocomplete="new-password"')}
+   <button class="btn-p">Changer et redémarrer</button><span class="err" id="apwerr"></span>
+  </form>
+  <p class="note">Les mots de passe sont envoyés au caster, qui ne garde que leur haché.</p>`)}
+ `;
+ box.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{
+  adminTab=b.dataset.tab;
+  box.querySelectorAll("[data-tab]").forEach(t=>t.classList.toggle("on",t===b));
+  box.querySelectorAll("[data-panel]").forEach(p=>p.hidden=p.dataset.panel!==adminTab);
+ });
  $("lo").onclick=async()=>{await post("/api/admin/logout",{});admin()};
  // serveur
  $("srv").onsubmit=e=>{e.preventDefault();save("/api/admin/server",Object.fromEntries(new FormData(e.target)),$("srverr"))};
@@ -225,7 +329,7 @@ async function admin(){
   const m=mounts.find(x=>x.name===b.dataset.medit); if(!m)return;
   F("name").value=m.name; F("mode").value=m.relay?"relais":"base"; F("identifier").value=m.identifier;
   F("lat").value=m.lat||""; F("lon").value=m.lon||""; F("max_rovers").value=m.max_rovers??"";
-  F("upstream_send_gga").checked=m.send_gga; showMode(); mf.scrollIntoView()});
+  F("upstream_send_gga").checked=m.send_gga; showMode(); mf.scrollIntoView({behavior:"smooth",block:"center"})});
  box.querySelectorAll("[data-mdel]").forEach(b=>b.onclick=()=>{
   if(!confirm("Supprimer le point de montage "+b.dataset.mdel+" ? Les rovers qui l'utilisent ne le recevront plus, et le caster redémarre."))return;
   save("/api/admin/mount/delete",{name:b.dataset.mdel},$("mnterr"))});
@@ -246,12 +350,14 @@ async function admin(){
  // rovers
  box.querySelectorAll("[data-pw]").forEach(b=>b.onclick=async()=>{
   const pw=prompt("Nouveau mot de passe pour "+b.dataset.pw+" (6 caractères minimum)");if(!pw)return;
-  const r=await post("/api/admin/users",{name:b.dataset.pw,password:pw});if(!r.ok)alert(r.j.error||"échec");admin()});
+  const r=await post("/api/admin/users",{name:b.dataset.pw,password:pw});
+  if(!r.ok)toast(r.j.error||"échec",true);else toast("Mot de passe changé");admin()});
  box.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
   if(!confirm("Supprimer le rover "+b.dataset.del+" ?"))return;
-  const r=await post("/api/admin/users/delete",{name:b.dataset.del});if(!r.ok)alert(r.j.error||"échec");admin()});
+  const r=await post("/api/admin/users/delete",{name:b.dataset.del});
+  if(!r.ok)toast(r.j.error||"échec",true);else toast("Rover supprimé");admin()});
  $("addu").onsubmit=async e=>{e.preventDefault();const r=await post("/api/admin/users",Object.fromEntries(new FormData(e.target)));
-  if(r.ok)admin();else $("adderr").textContent=r.j.error||"échec"};
+  if(r.ok){toast("Rover ajouté");admin()}else $("adderr").textContent=r.j.error||"échec"};
  // mot de passe administrateur
  $("apw").onsubmit=e=>{e.preventDefault();save("/api/admin/admin-password",Object.fromEntries(new FormData(e.target)),$("apwerr"))};
 }
