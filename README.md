@@ -45,11 +45,11 @@ curl -fsSL https://raw.githubusercontent.com/sebus066/rtkcast/main/install.sh -o
 bash install.sh
 ```
 
-Le script pose trois questions (nom du point de montage, latitude et longitude de la base), choisit des ports libres, génère et hache les mots de passe, puis démarre le conteneur. Il ne touche à aucun autre service.
+Le script ne pose aucune question. Il choisit des ports libres, génère et hache les mots de passe, crée un point de montage `BASE01` par défaut et démarre le conteneur. Il ne touche à aucun autre service.
 
 À la fin, il affiche les informations de connexion. Les mots de passe sont aussi enregistrés dans `mots-de-passe.txt` (droits 600) : note-les, puis supprime ce fichier.
 
-Pour une installation sans question, passe les valeurs en variables : `MOUNT`, `LAT`, `LON`, `NTRIP_PORT`, `WEB_PORT`, `RTKCAST_DIR`.
+Ensuite, dans **Réglages → Points de montage**, donne à ta base son vrai nom et sa position (la carte et NEAR en dépendent). Pour un autre nom dès l'installation, passe `MOUNT=…` avant la commande ; `LAT`, `LON`, `NTRIP_PORT`, `WEB_PORT` et `RTKCAST_DIR` sont aussi acceptés.
 
 ### Avec Docker Compose à la main
 

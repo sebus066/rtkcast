@@ -4,7 +4,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/sebus066/rtkcast/main/install.sh | bash
 #
-# Variables facultatives : RTKCAST_DIR (dossier), MOUNT, LAT, LON, NTRIP_PORT, WEB_PORT.
+# Aucune question : le point de montage et sa position se règlent ensuite dans le tableau de bord
+# (Réglages). Variables facultatives : RTKCAST_DIR, MOUNT, LAT, LON, NTRIP_PORT, WEB_PORT.
 set -eu
 
 IMAGE="ghcr.io/sebus066/rtkcast:latest"
@@ -19,20 +20,10 @@ elif command -v docker-compose >/dev/null 2>&1; then COMPOSE="docker-compose"
 else die "ni « docker compose » ni « docker-compose » n'est disponible."; fi
 docker info >/dev/null 2>&1 || die "le démon Docker ne répond pas (droits ? essaie avec sudo)."
 
-# Questions (si un terminal est disponible), sinon valeurs par défaut ou variables d'environnement.
-ask() { # ask VARIABLE "question" défaut
-  local var="$1" q="$2" def="$3" ans=""
-  eval "local cur=\${$var:-}"
-  if [ -n "$cur" ]; then return; fi
-  if [ -r /dev/tty ] && [ -w /dev/tty ]; then
-    printf '%s [%s] : ' "$q" "$def" >/dev/tty
-    read -r ans </dev/tty || ans=""
-  fi
-  eval "$var=\"\${ans:-$def}\""
-}
-ask MOUNT "Nom du point de montage de ta base" "BASE01"
-ask LAT   "Latitude de la base (degrés décimaux, ex. 42.44)" "0"
-ask LON   "Longitude de la base (degrés décimaux, ex. 2.03)" "0"
+# Valeurs par défaut, modifiables par variables d'environnement ou plus tard dans Réglages.
+MOUNT="${MOUNT:-BASE01}"
+LAT="${LAT:-0}"
+LON="${LON:-0}"
 case "$MOUNT" in *[!A-Za-z0-9_-]*|"") die "nom de point de montage invalide (lettres, chiffres, - et _ seulement).";; esac
 num() { printf '%s' "$1" | grep -Eq '^-?[0-9]+(\.[0-9]+)?$'; }
 num "$LAT" && num "$LON" || die "latitude et longitude doivent être des nombres (ex. 42.44)."
@@ -129,5 +120,5 @@ Les mots de passe sont aussi dans $DIR/mots-de-passe.txt (à supprimer une fois 
 Journal : docker logs -f rtkcast      Arrêt : cd $DIR && $COMPOSE down
 Mise à jour : cd $DIR && $COMPOSE pull && $COMPOSE up -d
 MSG
-[ "$LAT" = "0" ] && [ "$LON" = "0" ] && printf '\nAttention : latitude/longitude à 0. Renseigne-les dans %s/config/rtkcast.toml (carte et NEAR).\n' "$DIR"
+[ "$LAT" = "0" ] && [ "$LON" = "0" ] && printf '\nÀ faire : dans Réglages, donne le vrai nom et la position de ta base (carte et NEAR).\n'
 exit 0
