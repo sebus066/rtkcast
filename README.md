@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <b>Une base RTK. Tous vos rovers. Un binaire de moins de 1 Mo.</b><br>
+  <b>Une base RTK. Tous vos rovers. Un binaire d'environ 1 Mo.</b><br>
   <a href="#démarrage-rapide">Démarrage</a> ·
   <a href="#fonctionnalités">Fonctionnalités</a> ·
   <a href="#image-docker">Docker</a> ·
@@ -36,7 +36,7 @@ après avoir copié `config/rtkcast.example.toml` en `config/rtkcast.toml` et ch
 
 ## Fonctionnalités
 
-- binaire statique de moins de 1 Mo (environ 700 Ko sur Mac, 1 Mo en musl pour Docker), aucune base de données
+- binaire statique d'environ 1 Mo (700 Ko sur Mac, 1 Mo en musl pour Docker), aucune base de données
 - NTRIP v1 (`SOURCE`) et v2 (`POST`, transfert chunked) côté base ; v1 et v2 côté rover
 - sourcetable générée à partir des bases en ligne et des messages réellement reçus
 - parseur RTCM 3 avec contrôle CRC-24Q ; le dernier 1005/1006/1033… est rejoué aux nouveaux rovers, qui n'attendent pas 10 s
