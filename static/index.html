@@ -141,6 +141,7 @@ async function tick(){
 // ------------------------------------------------------------------ réglages (session administrateur)
 const post=(url,data)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(data)})
   .then(async r=>({ok:r.ok,j:await r.json().catch(()=>({}))}));
+const GRID="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px";
 async function admin(){
  const box=$("adm");
  const s=await fetch("/api/admin/session").then(r=>r.json()).catch(()=>null);
@@ -152,19 +153,84 @@ async function admin(){
    if(r.ok)admin();else $("lgerr").textContent=r.j.error||"échec"};
   return;
  }
- const users=await fetch("/api/admin/users").then(r=>r.json());
- if(!Array.isArray(users)){return admin()}
- box.innerHTML=`<div class=row style="justify-content:space-between"><b>Rovers</b><button id="lo">Se déconnecter</button></div>
+ const [users,cfg]=await Promise.all(["users","config"].map(x=>fetch("/api/admin/"+x).then(r=>r.json())));
+ if(!Array.isArray(users)||!cfg||!cfg.server){box.textContent="lecture des réglages impossible";return}
+ const S=cfg.server, mounts=cfg.mountpoints;
+ const save=async(url,data,errEl)=>{
+  const r=await post(url,data);
+  if(!r.ok){errEl.textContent=r.j.error||"échec";return}
+  if(r.j.restart){
+   box.insertAdjacentHTML("afterbegin",'<p style="color:#7ee787">Enregistré. Le caster redémarre : la page se rechargera dans quelques secondes.</p>');
+   setTimeout(()=>location.reload(),6000);
+  } else admin();
+ };
+ box.innerHTML=`<div class=row style="justify-content:space-between"><b>Réglages du caster</b><button id="lo">Se déconnecter</button></div>
+ <h2>Serveur</h2>
+ <form id="srv" style="${GRID}">
+  <label>Nom d'hôte <input name=host_name value="${esc(S.host_name)}"></label>
+  <label>Rovers max (total) <input name=max_rovers type=number min=1 value="${S.max_rovers}"></label>
+  <label>Délai base muette (s) <input name=base_timeout_secs type=number min=1 value="${S.base_timeout_secs}"></label>
+  <label>Échecs avant bannissement <input name=ban_after type=number min=1 value="${S.ban_after}"></label>
+  <label>Durée du bannissement (s) <input name=ban_secs type=number min=1 value="${S.ban_secs}"></label>
+  <label><input type=checkbox name=near ${S.near?"checked":""}> Point de montage NEAR activé</label>
+  <label>Nom du point NEAR <input name=near_name value="${esc(S.near_name)}"></label>
+  <label>Hystérésis NEAR (km) <input name=near_hysteresis_km value="${S.near_hysteresis_km}"></label>
+  <label>Tuiles de carte <input name=map_tiles value="${esc(S.map_tiles)}"></label>
+  <label>Attribution de la carte <input name=map_attribution value="${esc(S.map_attribution)}"></label>
+  <div><button>Enregistrer et redémarrer</button> <span class=bad id="srverr"></span></div>
+ </form>
+ <p class=mu style="font-size:12px">Adresse d'écoute ${esc(S.bind)}, NTRIP ${S.ntrip_port}, web ${S.http_port}. Ces ports se modifient dans rtkcast.toml.</p>
+ <h2>Points de montage</h2>
+ <table><tr><th>Nom<th>Type<th>Position<th>Rovers max<th></tr>
+ ${mounts.map(m=>`<tr><td><code>${esc(m.name)}</code> <span class=mu>${esc(m.identifier)}</span><td>${m.relay?"relais de "+esc(m.relay_src):"base"}<td>${m.lat||m.lon?m.lat.toFixed(4)+", "+m.lon.toFixed(4):'<span class=bad>non renseignée</span>'}<td>${m.max_rovers==null?"illimité":m.max_rovers}<td><button data-medit="${esc(m.name)}">Modifier</button> <button data-mdel="${esc(m.name)}">Supprimer</button>`).join("")||"<tr><td class=mu>aucun point de montage"}
+ </table>
+ <h3>Ajouter ou modifier un point de montage</h3>
+ <form id="mnt" style="${GRID}">
+  <label>Nom <input name=name required pattern="[A-Za-z0-9._-]{1,32}" placeholder="ELLO"></label>
+  <label>Type <select name=mode><option value=base>Base (reçoit une station)</option><option value=relais>Relais (autre caster)</option></select></label>
+  <label>Libellé <input name=identifier placeholder="UM980 Ello"></label>
+  <label>Latitude <input name=lat inputmode=decimal placeholder="42.44"></label>
+  <label>Longitude <input name=lon inputmode=decimal placeholder="2.03"></label>
+  <label>Rovers max (vide = illimité) <input name=max_rovers type=number min=1></label>
+  <label data-base>Mot de passe de la base <input name=source_password type=password autocomplete=new-password placeholder="6 caractères min. (vide = inchangé)"></label>
+  <label data-relais style="display:none">Adresse du caster amont <input name=upstream placeholder="ntrip://utilisateur:motdepasse@hôte:2101/MOUNT (vide = inchangé)"></label>
+  <label data-relais style="display:none"><input type=checkbox name=upstream_send_gga> Envoyer ma position (GGA) à l'amont</label>
+  <div><button>Enregistrer et redémarrer</button> <button type=button id=mreset>Nouveau</button> <span class=bad id="mnterr"></span></div>
+ </form>
+ <h2>Rovers</h2>
  <table><tr><th>Identifiant<th>Connexions max<th>Points de montage<th></tr>`+
  users.map(u=>`<tr><td><code>${esc(u.name)}</code><td>${u.max_connections}<td class=mu>${u.mounts.length?esc(u.mounts.join(", ")):"tous"}<td><button data-pw="${esc(u.name)}">Mot de passe</button> <button data-del="${esc(u.name)}">Supprimer</button>`).join("")+
- `</table><h2>Ajouter un rover</h2><form id="addu" class=row>
+ `</table><h3>Ajouter un rover</h3><form id="addu" class=row>
   <input name=name placeholder="identifiant" required>
   <input name=password type=password placeholder="mot de passe (6 car. min)" required autocomplete=new-password>
   <input name=max_connections type=number min=1 value=3 style="width:80px">
   <input name=mounts placeholder="montages (vide = tous)">
   <button>Ajouter</button> <span id="adderr" class=bad></span></form>
-  <p class=mu style="font-size:12px">Les mots de passe sont envoyés au caster, qui ne garde que leur haché. Le champ « Mot de passe » demande le nouveau mot de passe dans une fenêtre du navigateur.</p>`;
+ <h2>Mot de passe administrateur</h2>
+ <form id="apw" class=row><input name=password type=password minlength=8 required autocomplete=new-password placeholder="8 caractères min.">
+  <button>Changer et redémarrer</button> <span class=bad id="apwerr"></span></form>
+ <p class=mu style="font-size:12px">Les mots de passe sont envoyés au caster, qui ne garde que leur haché. Modifier un point de montage ou le serveur redémarre le caster ; les rovers se reconnectent tout seuls.</p>`;
  $("lo").onclick=async()=>{await post("/api/admin/logout",{});admin()};
+ // serveur
+ $("srv").onsubmit=e=>{e.preventDefault();save("/api/admin/server",Object.fromEntries(new FormData(e.target)),$("srverr"))};
+ // points de montage
+ const mf=$("mnt"), F=k=>mf.elements[k];
+ const showMode=()=>{const up=F("mode").value==="relais";
+  mf.querySelectorAll("[data-base]").forEach(l=>l.style.display=up?"none":"");
+  mf.querySelectorAll("[data-relais]").forEach(l=>l.style.display=up?"":"none")};
+ F("mode").onchange=showMode;
+ $("mreset").onclick=()=>{mf.reset();showMode()};
+ box.querySelectorAll("[data-medit]").forEach(b=>b.onclick=()=>{
+  const m=mounts.find(x=>x.name===b.dataset.medit); if(!m)return;
+  F("name").value=m.name; F("mode").value=m.relay?"relais":"base"; F("identifier").value=m.identifier;
+  F("lat").value=m.lat||""; F("lon").value=m.lon||""; F("max_rovers").value=m.max_rovers??"";
+  F("upstream_send_gga").checked=m.send_gga; showMode(); mf.scrollIntoView()});
+ box.querySelectorAll("[data-mdel]").forEach(b=>b.onclick=()=>{
+  if(!confirm("Supprimer le point de montage "+b.dataset.mdel+" ? Les rovers qui l'utilisent ne le recevront plus, et le caster redémarre."))return;
+  save("/api/admin/mount/delete",{name:b.dataset.mdel},$("mnterr"))});
+ mf.onsubmit=e=>{e.preventDefault();save("/api/admin/mount",Object.fromEntries(new FormData(mf)),$("mnterr"))};
+ showMode();
+ // rovers
  box.querySelectorAll("[data-pw]").forEach(b=>b.onclick=async()=>{
   const pw=prompt("Nouveau mot de passe pour "+b.dataset.pw+" (6 caractères minimum)");if(!pw)return;
   const r=await post("/api/admin/users",{name:b.dataset.pw,password:pw});if(!r.ok)alert(r.j.error||"échec");admin()});
@@ -173,6 +239,8 @@ async function admin(){
   const r=await post("/api/admin/users/delete",{name:b.dataset.del});if(!r.ok)alert(r.j.error||"échec");admin()});
  $("addu").onsubmit=async e=>{e.preventDefault();const r=await post("/api/admin/users",Object.fromEntries(new FormData(e.target)));
   if(r.ok)admin();else $("adderr").textContent=r.j.error||"échec"};
+ // mot de passe administrateur
+ $("apw").onsubmit=e=>{e.preventDefault();save("/api/admin/admin-password",Object.fromEntries(new FormData(e.target)),$("apwerr"))};
 }
 tick();setInterval(tick,1000);admin();
 </script></body></html>

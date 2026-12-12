@@ -1,6 +1,7 @@
 //! Serveur HTTP : tableau de bord, API JSON, et réglages administrateur (connexion par session).
-use crate::config::UserCfg;
+use crate::config::{AdminCfg, Config, MountCfg, Server, UserCfg, valid_name};
 use crate::hub::*;
+use crate::upstream::Upstream;
 use crate::util::*;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -105,6 +106,14 @@ async fn route(hub: &Arc<Hub>, ip: IpAddr, method: &str, path: &str, token: Opti
                 ("GET", "/api/admin/users") => json_reply("200 OK", users_json(hub)),
                 ("POST", "/api/admin/users") => save_user(hub, body).await,
                 ("POST", "/api/admin/users/delete") => delete_user(hub, body),
+                ("GET", "/api/admin/config") => match config_json(hub) {
+                    Ok(j) => json_reply("200 OK", j),
+                    Err(e) => err("500 Internal Server Error", &e),
+                },
+                ("POST", "/api/admin/server") => save_server(hub, body),
+                ("POST", "/api/admin/mount") => save_mount(hub, body).await,
+                ("POST", "/api/admin/mount/delete") => delete_mount(hub, body),
+                ("POST", "/api/admin/admin-password") => save_admin_password(hub, body).await,
                 _ => reply("404 Not Found", "text/plain", "introuvable"),
             }
         }
@@ -144,11 +153,53 @@ fn users_json(hub: &Hub) -> String {
     format!("[{}]", items.join(","))
 }
 
+/// Points de montage et réglages du serveur, lus dans le fichier. Jamais de mot de passe ni d'identifiant de relais.
+fn config_json(hub: &Hub) -> Result<String, String> {
+    let c = Config::read(&hub.cfg.path)?;
+    let s = &c.server;
+    let mounts: Vec<String> = c
+        .mountpoints
+        .iter()
+        .map(|m| {
+            let relay = m.upstream.as_deref().and_then(|u| Upstream::parse(u).ok()).map(|u| u.display()).unwrap_or_default();
+            format!(
+                "{{\"name\":{},\"identifier\":{},\"lat\":{},\"lon\":{},\"max_rovers\":{},\"relay\":{},\"relay_src\":{},\"send_gga\":{},\"has_password\":{}}}",
+                json_str(&m.name),
+                json_str(m.identifier.as_deref().unwrap_or("")),
+                m.lat,
+                m.lon,
+                m.max_rovers.map(|n| n.to_string()).unwrap_or_else(|| "null".into()),
+                m.upstream.is_some(),
+                json_str(&relay),
+                m.upstream_send_gga,
+                !m.source_password.is_empty()
+            )
+        })
+        .collect();
+    Ok(format!(
+        "{{\"server\":{{\"host_name\":{},\"max_rovers\":{},\"base_timeout_secs\":{},\"ban_after\":{},\"ban_secs\":{},\"near\":{},\"near_name\":{},\"near_hysteresis_km\":{},\"map_tiles\":{},\"map_attribution\":{},\"bind\":{},\"ntrip_port\":{},\"http_port\":{}}},\"mountpoints\":[{}]}}",
+        json_str(&s.host_name),
+        s.max_rovers,
+        s.base_timeout_secs,
+        s.ban_after,
+        s.ban_secs,
+        s.near,
+        json_str(&s.near_name),
+        s.near_hysteresis_km,
+        json_str(&s.map_tiles),
+        json_str(&s.map_attribution),
+        json_str(&s.bind),
+        s.ntrip_port,
+        s.http_port,
+        mounts.join(",")
+    ))
+}
+
 /// Crée ou modifie un rover. Un champ absent garde sa valeur actuelle ; un mot de passe vide aussi.
 async fn save_user(hub: &Arc<Hub>, body: &[u8]) -> Reply {
     let f = form(body);
     let name = f.get("name").map(|s| s.trim().to_string()).unwrap_or_default();
-    if !crate::config::valid_name(&name) {
+    if !valid_name(&name) {
         return err("400 Bad Request", "identifiant invalide (lettres, chiffres, . _ - ; 32 caractères max)");
     }
     let existing = hub.users.read().unwrap().iter().find(|u| u.name == name).cloned();
@@ -163,7 +214,7 @@ async fn save_user(hub: &Arc<Hub>, body: &[u8]) -> Reply {
     } else if password.len() > 200 {
         return err("400 Bad Request", "mot de passe trop long");
     } else {
-        tokio::task::spawn_blocking(move || crate::secret::hash(&password)).await.unwrap_or_default()
+        hash_async(password).await
     };
     if stored.is_empty() {
         return err("500 Internal Server Error", "hachage du mot de passe impossible");
@@ -199,16 +250,191 @@ fn delete_user(hub: &Arc<Hub>, body: &[u8]) -> Reply {
     commit(hub, next)
 }
 
-/// Écrit la liste dans le fichier de configuration, puis l'applique tout de suite.
+/// Rovers : appliqué tout de suite, sans redémarrage.
 fn commit(hub: &Arc<Hub>, next: Vec<UserCfg>) -> Reply {
+    commit_config(hub, false, move |c| c.users = next)
+}
+
+/// Écrit la configuration (lue dans le fichier, plus les rovers actuels), puis la valide.
+/// `restart` : le caster redémarre pour appliquer le changement ; Docker le relance.
+fn commit_config(hub: &Arc<Hub>, restart: bool, change: impl FnOnce(&mut Config)) -> Reply {
     let _w = hub.write_lock.lock().unwrap();
-    if let Err(e) = crate::config::write_users(&hub.cfg.path, &next) {
+    let mut c = match Config::read(&hub.cfg.path) {
+        Ok(c) => c,
+        Err(e) => return err("500 Internal Server Error", &e),
+    };
+    c.users = hub.users.read().unwrap().clone();
+    change(&mut c);
+    if let Err(e) = c.validate() {
+        return err("400 Bad Request", &e);
+    }
+    if let Err(e) = crate::config::write_config(&hub.cfg.path, &c) {
         return err("500 Internal Server Error", &e);
     }
-    let n = next.len();
-    *hub.users.write().unwrap() = next;
-    log(&format!("RÉGLAGES : {n} rover(s) enregistré(s)"));
-    json_reply("200 OK", "{\"ok\":true}")
+    *hub.users.write().unwrap() = c.users.clone();
+    log(&format!("RÉGLAGES : configuration enregistrée{}", if restart { ", redémarrage" } else { "" }));
+    if restart {
+        schedule_restart();
+    }
+    json_reply("200 OK", format!("{{\"ok\":true,\"restart\":{restart}}}"))
+}
+
+/// Termine le processus après la réponse ; `restart: unless-stopped` de Docker le relance.
+fn schedule_restart() {
+    tokio::spawn(async {
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        log("RÉGLAGES : redémarrage du caster");
+        std::process::exit(0);
+    });
+}
+
+async fn hash_async(pw: String) -> String {
+    tokio::task::spawn_blocking(move || crate::secret::hash(&pw)).await.unwrap_or_default()
+}
+
+fn save_server(hub: &Arc<Hub>, body: &[u8]) -> Reply {
+    let cur = match Config::read(&hub.cfg.path) {
+        Ok(c) => c,
+        Err(e) => return err("500 Internal Server Error", &e),
+    };
+    match server_from_form(&form(body), &cur.server) {
+        Ok(new) => commit_config(hub, true, move |c| c.server = new),
+        Err(e) => err("400 Bad Request", &e),
+    }
+}
+
+/// Réglages du serveur modifiables sur le web. Le port et l'adresse d'écoute restent dans le fichier.
+fn server_from_form(f: &HashMap<String, String>, s: &Server) -> Result<Server, String> {
+    let text = |k: &str, d: &str| f.get(k).map(|v| v.trim().to_string()).unwrap_or_else(|| d.to_string());
+    fn num<T: std::str::FromStr>(v: &str, what: &str) -> Result<T, String> {
+        v.parse().map_err(|_| format!("{what} : nombre invalide"))
+    }
+    Ok(Server {
+        bind: s.bind.clone(),
+        ntrip_port: s.ntrip_port,
+        http_bind: s.http_bind.clone(),
+        http_port: s.http_port,
+        max_rovers: num(&text("max_rovers", &s.max_rovers.to_string()), "nombre maximal de rovers")?,
+        base_timeout_secs: num(&text("base_timeout_secs", &s.base_timeout_secs.to_string()), "délai de base muette")?,
+        ban_after: num(&text("ban_after", &s.ban_after.to_string()), "échecs avant bannissement")?,
+        ban_secs: num(&text("ban_secs", &s.ban_secs.to_string()), "durée du bannissement")?,
+        host_name: text("host_name", &s.host_name),
+        near: f.contains_key("near"),
+        near_name: text("near_name", &s.near_name),
+        near_hysteresis_km: num(&text("near_hysteresis_km", &s.near_hysteresis_km.to_string()), "hystérésis NEAR")?,
+        map_tiles: text("map_tiles", &s.map_tiles),
+        map_attribution: text("map_attribution", &s.map_attribution),
+    })
+}
+
+/// Ajoute ou modifie un point de montage. `mode` = base (mot de passe) ou relais (adresse amont).
+async fn save_mount(hub: &Arc<Hub>, body: &[u8]) -> Reply {
+    let f = form(body);
+    let get = |k: &str| f.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
+    let name = get("name");
+    if !valid_name(&name) {
+        return err("400 Bad Request", "nom de point de montage invalide (lettres, chiffres, . _ - ; 32 caractères max)");
+    }
+    let cur = match Config::read(&hub.cfg.path) {
+        Ok(c) => c,
+        Err(e) => return err("500 Internal Server Error", &e),
+    };
+    let existing = cur.mountpoints.iter().find(|m| m.name == name).cloned();
+    let relay = get("mode") == "relais";
+    let coord = |k: &str, old: Option<f64>| -> Result<f64, String> {
+        let v = get(k);
+        if v.is_empty() {
+            return Ok(old.unwrap_or(0.0));
+        }
+        v.replace(',', ".").parse::<f64>().map_err(|_| format!("{k} : nombre invalide"))
+    };
+    let lat = match coord("lat", existing.as_ref().map(|m| m.lat)) {
+        Ok(v) => v,
+        Err(e) => return err("400 Bad Request", &e),
+    };
+    let lon = match coord("lon", existing.as_ref().map(|m| m.lon)) {
+        Ok(v) => v,
+        Err(e) => return err("400 Bad Request", &e),
+    };
+    let max_rovers = match get("max_rovers").as_str() {
+        "" => None,
+        v => match v.parse::<usize>() {
+            Ok(n) if n > 0 => Some(n),
+            _ => return err("400 Bad Request", "rovers max : nombre entier positif attendu, ou vide"),
+        },
+    };
+    let identifier = Some(get("identifier")).filter(|v| !v.is_empty());
+    let (source_password, upstream) = if relay {
+        let typed = get("upstream");
+        let url = if !typed.is_empty() {
+            typed
+        } else {
+            match existing.as_ref().and_then(|m| m.upstream.clone()) {
+                Some(u) => u,
+                None => return err("400 Bad Request", "adresse du caster amont requise (ntrip://utilisateur:motdepasse@hôte:port/MOUNT)"),
+            }
+        };
+        if let Err(e) = Upstream::parse(&url) {
+            return err("400 Bad Request", &e);
+        }
+        (String::new(), Some(url))
+    } else {
+        let typed = get("source_password");
+        let stored = if typed.is_empty() {
+            match existing.as_ref() {
+                Some(m) if m.upstream.is_none() && !m.source_password.is_empty() => m.source_password.clone(),
+                _ => return err("400 Bad Request", "mot de passe de la base requis pour un nouveau point de montage"),
+            }
+        } else {
+            if typed.chars().count() < 6 {
+                return err("400 Bad Request", "mot de passe de la base trop court (6 caractères minimum)");
+            }
+            let h = hash_async(typed).await;
+            if h.is_empty() {
+                return err("500 Internal Server Error", "hachage impossible");
+            }
+            h
+        };
+        (stored, None)
+    };
+    let m = MountCfg {
+        name: name.clone(),
+        source_password,
+        identifier,
+        format: existing.as_ref().map(|m| m.format.clone()).unwrap_or_else(|| "RTCM 3.2".into()),
+        nav_system: existing.as_ref().map(|m| m.nav_system.clone()).unwrap_or_else(|| "GPS+GLO+GAL+BDS".into()),
+        country: existing.as_ref().map(|m| m.country.clone()).unwrap_or_else(|| "FRA".into()),
+        lat,
+        lon,
+        max_rovers,
+        upstream,
+        upstream_send_gga: relay && f.contains_key("upstream_send_gga"),
+    };
+    commit_config(hub, true, move |c| match c.mountpoints.iter().position(|x| x.name == name) {
+        Some(i) => c.mountpoints[i] = m,
+        None => c.mountpoints.push(m),
+    })
+}
+
+fn delete_mount(hub: &Arc<Hub>, body: &[u8]) -> Reply {
+    let name = form(body).remove("name").unwrap_or_default();
+    let exists = Config::read(&hub.cfg.path).map(|c| c.mountpoints.iter().any(|m| m.name == name)).unwrap_or(false);
+    if !exists {
+        return err("404 Not Found", "point de montage inconnu");
+    }
+    commit_config(hub, true, move |c| c.mountpoints.retain(|m| m.name != name))
+}
+
+async fn save_admin_password(hub: &Arc<Hub>, body: &[u8]) -> Reply {
+    let pw = form(body).remove("password").unwrap_or_default();
+    if pw.chars().count() < 8 {
+        return err("400 Bad Request", "mot de passe administrateur trop court (8 caractères minimum)");
+    }
+    let h = hash_async(pw).await;
+    if h.is_empty() {
+        return err("500 Internal Server Error", "hachage impossible");
+    }
+    commit_config(hub, true, move |c| c.admin = Some(AdminCfg { password: h }))
 }
 
 /// Décode un corps application/x-www-form-urlencoded.

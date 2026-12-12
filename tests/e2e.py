@@ -1,3 +1,4 @@
+import socket
 #!/usr/bin/env python3
 """Test de bout en bout : lance RTKcast, simule une base et des rovers (v1 et v2)."""
 import base64, json, os, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
@@ -351,6 +352,21 @@ upstream = "ntrip://rov:pw@127.0.0.1:{NT}/NOPE"
     check("admin : nouveau rover créé", st == 200 and 'name = "terrain"' in open(tmp.name).read())
     st, _, _ = req("POST", "/api/admin/users/delete", {"name": "terrain"}, cookie=ck)
     check("admin : rover supprimé", st == 200 and 'name = "terrain"' not in open(tmp.name).read())
+    st, _, b = req("GET", "/api/admin/config", cookie=ck)
+    check("admin : réglages lus sans mots de passe", st == 200 and '"mountpoints"' in b and "argon2" not in b and "srcpw" not in b)
+    st, _, _ = req("POST", "/api/admin/server", {"max_rovers": "beaucoup"}, cookie=ck)
+    check("admin : réglage numérique invalide refusé", st == 400)
+    st, _, _ = req("POST", "/api/admin/mount", {"name": "MAUVAIS NOM", "lat": "1", "lon": "1", "source_password": "secret123"}, cookie=ck)
+    check("admin : nom de point de montage invalide refusé", st == 400)
+    st, _, _ = req("POST", "/api/admin/mount", {"name": "NEUF", "lat": "1", "lon": "1"}, cookie=ck)
+    check("admin : base sans mot de passe refusée", st == 400)
+    st, _, _ = req("POST", "/api/admin/mount", {"name": "NEUF", "mode": "relais", "upstream": "pas-une-url"}, cookie=ck)
+    check("admin : adresse de relais invalide refusée", st == 400)
+    st, _, _ = req("POST", "/api/admin/mount/delete", {"name": "INCONNU"}, cookie=ck)
+    check("admin : suppression d'un point inconnu refusée", st == 404)
+    st, _, _ = req("POST", "/api/admin/admin-password", {"password": "court"}, cookie=ck)
+    check("admin : mot de passe administrateur trop court refusé", st == 400)
+    check("admin : fichier inchangé après les refus", "NEUF" not in open(tmp.name).read() and "INCONNU" not in open(tmp.name).read())
     st, _, _ = req("POST", "/api/admin/logout", cookie=ck)
     st, _, _ = req("GET", "/api/admin/users", cookie=ck)
     check("admin : déconnexion effective", st == 401)
@@ -359,6 +375,46 @@ upstream = "ntrip://rov:pw@127.0.0.1:{NT}/NOPE"
     for _ in range(5):
         s = conn(); s.sendall(b"GET /ERR01 HTTP/1.0\r\nAuthorization: " + basic("a", "b").encode() + b"\r\n\r\n"); s.recv(100)
     s = conn(); s.sendall(b"GET /ERR01 HTTP/1.0\r\n\r\n"); check("IP bannie après 5 échecs", b"403" in s.recv(100))
+    # ---- redémarrage : un second caster, seul, pour ne pas dépendre du bannissement ci-dessus
+    import urllib.request, urllib.parse, urllib.error
+    rp, rh = 22103, 28082
+    rc = f"""[server]
+ntrip_port = {rp}
+http_port = {rh}
+[admin]
+password = "{H_ADMIN}"
+[[mountpoint]]
+name = "ERR01"
+source_password = "srcpw"
+lat = 42.0
+lon = 1.0
+"""
+    tr = tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False); tr.write(rc); tr.close(); extra_files.append(tr.name)
+    procr = subprocess.Popen([BIN, "--config", tr.name], stderr=subprocess.DEVNULL); extra.append(procr)
+    for _ in range(50):
+        try:
+            socket.create_connection(("127.0.0.1", rh), timeout=0.2).close(); break
+        except OSError: time.sleep(0.1)
+
+    def web(method, path, data=None, cookie=None):
+        rq = urllib.request.Request(f"http://127.0.0.1:{rh}{path}", data=urllib.parse.urlencode(data or {}).encode() if method == "POST" else None, method=method)
+        if method == "POST": rq.add_header("Content-Type", "application/x-www-form-urlencoded")
+        if cookie: rq.add_header("Cookie", cookie)
+        try:
+            with urllib.request.urlopen(rq, timeout=5) as r: return r.status, r.headers, r.read().decode()
+        except urllib.error.HTTPError as e: return e.code, e.headers, e.read().decode()
+
+    st, h, _ = web("POST", "/api/admin/login", {"password": "admin-pw"})
+    ck2 = h.get("Set-Cookie", "").split(";")[0]
+    st, _, b = web("POST", "/api/admin/mount", {"name": "NEUF", "mode": "base", "lat": "42.1", "lon": "1.1", "source_password": "motdepasse2"}, cookie=ck2)
+    check("redémarrage : nouveau point de montage accepté", st == 200 and '"restart":true' in b)
+    try:
+        procr.wait(timeout=5); code = procr.returncode
+    except subprocess.TimeoutExpired:
+        code = None
+    check("redémarrage : le caster s'arrête proprement (Docker le relance)", code == 0)
+    check("redémarrage : point de montage écrit dans le fichier", 'name = "NEUF"' in open(tr.name).read())
+
 finally:
     for p_ in [proc] + extra: p_.terminate(); p_.wait()
     for f_ in [tmp.name] + extra_files: os.unlink(f_)

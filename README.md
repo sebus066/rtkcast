@@ -108,14 +108,22 @@ Le tableau de bord place les bases avec leurs `lat`/`lon` du TOML et les rovers 
 
 ### Réglages web
 
-Le tableau de bord contient une section **Réglages** protégée par un mot de passe administrateur (`[admin]` dans `rtkcast.toml`, haché comme les autres). On y gère les rovers : changer un mot de passe, ajouter un rover (identifiant, mot de passe, connexions max, points de montage autorisés) ou le supprimer. Les changements sont écrits dans `rtkcast.toml` et appliqués tout de suite, sans redémarrage ; les rovers déjà connectés ne sont pas coupés.
+Le tableau de bord contient une section **Réglages**, protégée par le mot de passe administrateur (`[admin]` dans `rtkcast.toml`, haché comme les autres). On y gère :
+
+- **Rovers** : ajouter, supprimer, changer un mot de passe, connexions max, points de montage autorisés. Appliqué tout de suite, sans redémarrage ; les rovers connectés ne sont pas coupés.
+- **Points de montage** : ajouter, modifier ou supprimer une base (nom, libellé, position, mot de passe de la base, rovers max) ou un relais (adresse du caster amont, envoi de la position GGA).
+- **Serveur** : nom d'hôte, rovers max, délai de base muette, bannissement, NEAR, fond de carte.
+- **Mot de passe administrateur**, au moins 8 caractères.
+
+Ces derniers réglages demandent un redémarrage du caster. Il s'arrête proprement et Docker le relance (`restart: unless-stopped`) ; la page se recharge seule, et la session administrateur est à refaire.
 
 Points à connaître :
-- Le fichier est réécrit : les blocs `[[user]]` sont remplacés, le reste est conservé, mais les commentaires placés à l'intérieur d'un bloc `[[user]]` disparaissent.
+- Le fichier est réécrit entièrement à chaque enregistrement depuis le web : les commentaires écrits à la main disparaissent. Garde une copie si tu y tiens.
+- Les mots de passe des bases et des rovers ne sont jamais affichés ; le champ reste vide pour les garder.
 - Le conteneur doit pouvoir écrire dans le dossier `config` : `docker-compose.yml` ne monte plus ce dossier en lecture seule, et l'utilisateur du conteneur doit être celui qui possède le dossier (`user:` dans le compose, géré par `install.sh`).
-- La session administrateur dure 12 h et utilise un cookie `HttpOnly`, `SameSite=Strict`. Le réglage des mots de passe ne passe que par le tunnel SSH : la page n'est pas exposée sur le réseau, et le trafic n'est pas chiffré.
+- La session administrateur dure 12 h et utilise un cookie `HttpOnly`, `SameSite=Strict`. La page n'est pas exposée sur le réseau et le trafic n'est pas chiffré : passe par le tunnel SSH.
 - Sans section `[admin]`, la section Réglages est désactivée et le tableau de bord reste en lecture seule.
-- Supprimer le dernier rover désactive l'authentification des rovers.
+- Supprimer le dernier rover désactive l'authentification des rovers. Supprimer le dernier point de montage est refusé.
 
 ### Mots de passe
 
@@ -154,7 +162,7 @@ python3 tests/e2e.py  # lance RTKcast et simule base v1/v2 et rovers
 
 ## État et suite prévue
 
-Fait : relais, sourcetable, mountpoints multiples (TOML), parseur RTCM3, NTRIP v2, authentification, API et tableau de bord, mountpoint `NEAR`, mots de passe argon2.
+Fait : relais, sourcetable, mountpoints multiples (TOML), parseur RTCM3, NTRIP v2, authentification, API et tableau de bord, mountpoint `NEAR`, mots de passe argon2, réglages complets depuis le tableau de bord (rovers, points de montage, serveur, mot de passe administrateur).
 
 À faire : rien d'obligatoire ; idées : TLS (ou reverse proxy documenté), authentification de l'interface web, historique des connexions.
 

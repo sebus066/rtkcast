@@ -1,7 +1,7 @@
 //! Configuration TOML de RTKcast.
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone)]
 #[serde(default)]
 pub struct Server {
     /// Adresse d'écoute NTRIP.
@@ -50,11 +50,11 @@ impl Default for Server {
     }
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone)]
 pub struct MountCfg {
     pub name: String,
     /// Mot de passe que la base doit présenter pour alimenter ce mountpoint.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_password: String,
     /// Relais : au lieu d'attendre une base, ce mountpoint se connecte comme rover à un autre
     /// caster, `ntrip://utilisateur:motdepasse@hôte:port/MOUNT`, et rediffuse son flux.
@@ -81,13 +81,13 @@ fn d_nav() -> String { "GPS+GLO+GAL+BDS".into() }
 fn d_country() -> String { "FRA".into() }
 
 /// Réglages web : connexion administrateur. Sans cette section, les réglages sont désactivés.
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone)]
 pub struct AdminCfg {
     /// Haché argon2id du mot de passe administrateur.
     pub password: String,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Serialize, Clone)]
 pub struct UserCfg {
     pub name: String,
     pub password: String,
@@ -101,7 +101,7 @@ pub struct UserCfg {
 
 fn d_conn() -> usize { 3 }
 
-#[derive(Deserialize, Default, Clone)]
+#[derive(Deserialize, Serialize, Default, Clone)]
 pub struct Config {
     #[serde(default)]
     pub server: Server,
@@ -117,17 +117,45 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn load(path: &str) -> Result<Config, String> {
+    /// Lit le fichier sans le valider (réglages web).
+    pub fn read(path: &str) -> Result<Config, String> {
         let txt = std::fs::read_to_string(path).map_err(|e| format!("lecture de {path} : {e}"))?;
         let mut cfg: Config = toml::from_str(&txt).map_err(|e| format!("{path} : {e}"))?;
         cfg.path = path.to_string();
-        if cfg.mountpoints.is_empty() {
-            return Err("aucun [[mountpoint]] dans la configuration".into());
+        Ok(cfg)
+    }
+
+    pub fn load(path: &str) -> Result<Config, String> {
+        let cfg = Self::read(path)?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    /// Contrôles de cohérence, au démarrage comme après chaque modification.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.mountpoints.is_empty() {
+            return Err("aucun point de montage : il en faut au moins un".into());
         }
-        if cfg.server.near && cfg.mountpoints.iter().any(|m| m.name == cfg.server.near_name) {
-            return Err(format!("le nom {} est réservé au mountpoint automatique (server.near_name)", cfg.server.near_name));
+        if self.server.max_rovers == 0 {
+            return Err("max_rovers doit être supérieur à 0".into());
         }
-        for m in &cfg.mountpoints {
+        if self.server.near_hysteresis_km < 0.0 {
+            return Err("near_hysteresis_km ne peut pas être négatif".into());
+        }
+        let mut names = std::collections::HashSet::new();
+        for m in &self.mountpoints {
+            if !valid_name(&m.name) {
+                return Err(format!("nom de point de montage invalide : {}", m.name));
+            }
+            if !names.insert(m.name.as_str()) {
+                return Err(format!("point de montage en double : {}", m.name));
+            }
+            if self.server.near && m.name == self.server.near_name {
+                return Err(format!("le nom {} est réservé au mountpoint automatique (server.near_name)", m.name));
+            }
+            if !(-90.0..=90.0).contains(&m.lat) || !(-180.0..=180.0).contains(&m.lon) {
+                return Err(format!("{} : latitude ou longitude hors limites", m.name));
+            }
             match &m.upstream {
                 Some(u) => {
                     crate::upstream::Upstream::parse(u).map_err(|e| format!("mountpoint {} : upstream : {e}", m.name))?;
@@ -136,66 +164,38 @@ impl Config {
                     }
                 }
                 None if m.source_password.is_empty() => {
-                    return Err(format!("mountpoint {} : source_password manquant (ou upstream)", m.name));
+                    return Err(format!("mountpoint {} : mot de passe de la base manquant (ou upstream)", m.name));
                 }
                 None => {}
             }
         }
-        let secrets = cfg.mountpoints.iter().map(|m| (format!("mountpoint {}", m.name), &m.source_password))
-            .chain(cfg.users.iter().map(|u| (format!("utilisateur {}", u.name), &u.password)));
+        let secrets = self
+            .mountpoints
+            .iter()
+            .filter(|m| m.upstream.is_none())
+            .map(|m| (format!("mountpoint {}", m.name), m.source_password.as_str()))
+            .chain(self.users.iter().map(|u| (format!("utilisateur {}", u.name), u.password.as_str())))
+            .chain(self.admin.iter().map(|a| ("administrateur".to_string(), a.password.as_str())));
         for (what, pw) in secrets {
             if crate::secret::is_hash(pw) && !crate::secret::valid_hash(pw) {
                 return Err(format!("{what} : haché argon2 invalide (le recopier en entier avec `rtkcast hash-password`)"));
             }
         }
-        Ok(cfg)
+        Ok(())
     }
 }
 
-/// Identifiant de rover : lettres, chiffres, `.`, `_` et `-`, 32 caractères au plus.
+/// Identifiant de rover ou de point de montage : lettres, chiffres, `.`, `_` et `-`, 32 caractères au plus.
 pub fn valid_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-fn quote(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-/// Remplace les blocs [[user]] du fichier par `users`, en gardant le reste tel quel.
-/// Les commentaires situés à l'intérieur d'un bloc [[user]] sont perdus.
-pub fn write_users(path: &str, users: &[UserCfg]) -> Result<(), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("lecture de {path} : {e}"))?;
-    let mut out = String::new();
-    let mut skipping = false;
-    for line in text.lines() {
-        let t = line.trim();
-        if t == "[[user]]" {
-            skipping = true;
-            continue;
-        }
-        if t.starts_with('[') {
-            skipping = false;
-        }
-        if !skipping {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    while out.ends_with("\n\n") {
-        out.pop();
-    }
-    for u in users {
-        let mounts: Vec<String> = u.mounts.iter().map(|m| quote(m)).collect();
-        out.push_str(&format!(
-            "\n[[user]]\nname = {}\npassword = {}\nmounts = [{}]\nmax_connections = {}\n",
-            quote(&u.name),
-            quote(&u.password),
-            mounts.join(", "),
-            u.max_connections
-        ));
-    }
+/// Écrit la configuration complète (réglages web). Les commentaires écrits à la main ne sont pas conservés.
+pub fn write_config(path: &str, c: &Config) -> Result<(), String> {
+    let body = toml::to_string_pretty(c).map_err(|e| format!("écriture de la configuration : {e}"))?;
+    let text = format!("# Fichier écrit par les réglages web de RTKcast (les commentaires ne sont pas conservés).\n\n{body}");
     let tmp = format!("{path}.tmp");
-    std::fs::write(&tmp, out).map_err(|e| format!("écriture de {tmp} : {e}"))?;
+    std::fs::write(&tmp, text).map_err(|e| format!("écriture de {tmp} : {e}"))?;
     std::fs::rename(&tmp, path).map_err(|e| format!("remplacement de {path} : {e}"))
 }
 
@@ -204,22 +204,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rewrites_only_users() {
+    fn roundtrip_keeps_everything() {
+        let h = crate::secret::hash("pw1234");
+        let src = format!(
+            "[server]\nhost_name = \"x\"\nntrip_port = 2101\n\n[[mountpoint]]\nname = \"A\"\nsource_password = \"{h}\"\nlat = 42.5\nlon = 2.0\n\n[[mountpoint]]\nname = \"R\"\nupstream = \"ntrip://u:p@h:2101/A\"\n\n[[user]]\nname = \"rov\"\npassword = \"{h}\"\nmounts = [\"A\"]\n"
+        );
         let p = std::env::temp_dir().join(format!("rtkcast-test-{}.toml", std::process::id()));
-        std::fs::write(
-            &p,
-            "# en-tête\n[server]\nhost_name = \"x\"\n\n[[mountpoint]]\nname = \"A\"\nsource_password = \"s\"\n\n[[user]]\nname = \"old\"\npassword = \"p\"\n",
-        )
-        .unwrap();
-        let users = vec![UserCfg { name: "new".into(), password: "$argon2id$x".into(), mounts: vec!["A".into()], max_connections: 2 }];
-        write_users(p.to_str().unwrap(), &users).unwrap();
-        let cfg: Config = toml::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
-        assert_eq!(cfg.server.host_name, "x");
-        assert_eq!(cfg.mountpoints.len(), 1);
-        assert_eq!(cfg.users.len(), 1);
-        assert_eq!(cfg.users[0].name, "new");
-        assert_eq!(cfg.users[0].mounts, vec!["A".to_string()]);
-        assert_eq!(cfg.users[0].max_connections, 2);
+        let p = p.to_str().unwrap().to_string();
+        std::fs::write(&p, src).unwrap();
+        let mut c = Config::read(&p).unwrap();
+        c.admin = Some(AdminCfg { password: h.clone() });
+        c.validate().unwrap();
+        write_config(&p, &c).unwrap();
+        let back = Config::load(&p).unwrap();
+        assert_eq!(back.server.host_name, "x");
+        assert_eq!(back.mountpoints.len(), 2);
+        assert_eq!(back.mountpoints[0].lat, 42.5);
+        assert_eq!(back.mountpoints[1].upstream.as_deref(), Some("ntrip://u:p@h:2101/A"));
+        assert!(back.mountpoints[1].source_password.is_empty());
+        assert_eq!(back.users[0].mounts, vec!["A".to_string()]);
+        assert!(back.admin.is_some());
         std::fs::remove_file(&p).ok();
     }
 }
