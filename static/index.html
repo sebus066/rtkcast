@@ -194,6 +194,7 @@ async function admin(){
   <label>Rovers max (vide = illimité) <input name=max_rovers type=number min=1></label>
   <label data-base>Mot de passe de la base <input name=source_password type=password autocomplete=new-password placeholder="6 caractères min. (vide = inchangé)"></label>
   <label data-relais style="display:none">Adresse du caster amont <input name=upstream placeholder="ntrip://utilisateur:motdepasse@hôte:2101/MOUNT (vide = inchangé)"></label>
+  <div data-relais style="display:none;grid-column:1/-1"><button type=button id=uplist>Lister les points de l'amont</button> <select id=upsel style="display:none;max-width:100%"></select> <span class=mu id=upinfo></span></div>
   <label data-relais style="display:none"><input type=checkbox name=upstream_send_gga> Envoyer ma position (GGA) à l'amont</label>
   <div><button>Enregistrer et redémarrer</button> <button type=button id=mreset>Nouveau</button> <span class=bad id="mnterr"></span></div>
  </form>
@@ -230,6 +231,18 @@ async function admin(){
   save("/api/admin/mount/delete",{name:b.dataset.mdel},$("mnterr"))});
  mf.onsubmit=e=>{e.preventDefault();save("/api/admin/mount",Object.fromEntries(new FormData(mf)),$("mnterr"))};
  showMode();
+ // liste des points de montage de l'amont
+ $("uplist").onclick=async()=>{
+  const typed=F("upstream").value.trim(), info=$("upinfo"), sel=$("upsel");
+  const base=typed.match(/^ntrip:\/\/[^\/]+/);
+  if(!base){info.textContent="Écris d'abord l'adresse : ntrip://identifiant:motdepasse@hôte:port";return}
+  info.textContent="Lecture de la liste…"; sel.style.display="none";
+  const r=await post("/api/admin/upstream",{url:base[0]+"/LISTE"});
+  if(!r.ok){info.textContent=r.j.error||"échec";return}
+  sel.innerHTML='<option value="">— choisir un point de montage —</option>'+r.j.mounts.map(m=>`<option value="${esc(m.name)}">${esc(m.name)} · ${esc(m.identifier)} · ${esc(m.country)} (${esc(m.format)})</option>`).join("");
+  sel.style.display=""; info.textContent=r.j.mounts.length+" point(s) annoncé(s) par l'amont";
+  sel.onchange=()=>{if(sel.value)F("upstream").value=base[0]+"/"+sel.value};
+ };
  // rovers
  box.querySelectorAll("[data-pw]").forEach(b=>b.onclick=async()=>{
   const pw=prompt("Nouveau mot de passe pour "+b.dataset.pw+" (6 caractères minimum)");if(!pw)return;

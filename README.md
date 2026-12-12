@@ -111,7 +111,7 @@ Le tableau de bord place les bases avec leurs `lat`/`lon` du TOML et les rovers 
 Le tableau de bord contient une section **Réglages**, protégée par le mot de passe administrateur (`[admin]` dans `rtkcast.toml`, haché comme les autres). On y gère :
 
 - **Rovers** : ajouter, supprimer, changer un mot de passe, connexions max, points de montage autorisés. Appliqué tout de suite, sans redémarrage ; les rovers connectés ne sont pas coupés.
-- **Points de montage** : ajouter, modifier ou supprimer une base (nom, libellé, position, mot de passe de la base, rovers max) ou un relais (adresse du caster amont, envoi de la position GGA).
+- **Points de montage** : ajouter, modifier ou supprimer une base (nom, libellé, position, mot de passe de la base, rovers max) ou un relais (adresse du caster amont, envoi de la position GGA). Pour un relais, le bouton « Lister les points de l'amont » lit la sourcetable de l'amont et propose un menu des points disponibles.
 - **Serveur** : nom d'hôte, rovers max, délai de base muette, bannissement, NEAR, fond de carte.
 - **Mot de passe administrateur**, au moins 8 caractères.
 

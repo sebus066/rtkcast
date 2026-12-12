@@ -106,6 +106,7 @@ async fn route(hub: &Arc<Hub>, ip: IpAddr, method: &str, path: &str, token: Opti
                 ("GET", "/api/admin/users") => json_reply("200 OK", users_json(hub)),
                 ("POST", "/api/admin/users") => save_user(hub, body).await,
                 ("POST", "/api/admin/users/delete") => delete_user(hub, body),
+                ("POST", "/api/admin/upstream") => list_upstream(body).await,
                 ("GET", "/api/admin/config") => match config_json(hub) {
                     Ok(j) => json_reply("200 OK", j),
                     Err(e) => err("500 Internal Server Error", &e),
@@ -453,6 +454,30 @@ fn cookie(header: &str, name: &str) -> Option<String> {
         .filter_map(|c| c.trim().split_once('='))
         .find(|(k, _)| *k == name)
         .map(|(_, v)| v.to_string())
+}
+
+/// Liste les points de montage d'un caster amont (menu du formulaire de relais).
+async fn list_upstream(body: &[u8]) -> Reply {
+    let url = form(body).remove("url").unwrap_or_default();
+    let up = match crate::upstream::Upstream::parse(&url) {
+        Ok(u) => u,
+        Err(_) => return err("400 Bad Request", "adresse amont invalide (ntrip://utilisateur:motdepasse@hôte:port)"),
+    };
+    match crate::upstream::list_mounts(&up).await {
+        Ok(list) => {
+            let items: Vec<String> = list
+                .iter()
+                .map(|m| {
+                    format!(
+                        "{{\"name\":{},\"identifier\":{},\"format\":{},\"country\":{},\"lat\":{},\"lon\":{}}}",
+                        json_str(&m.name), json_str(&m.identifier), json_str(&m.format), json_str(&m.country), m.lat, m.lon
+                    )
+                })
+                .collect();
+            json_reply("200 OK", format!("{{\"mounts\":[{}]}}", items.join(",")))
+        }
+        Err(e) => err("502 Bad Gateway", &format!("liste impossible : {e}")),
+    }
 }
 
 fn status(h: &Hub) -> String {

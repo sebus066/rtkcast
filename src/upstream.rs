@@ -213,3 +213,91 @@ mod tests {
         assert!((p.lat - 42.4417).abs() < 1e-4 && (p.lon + 2.0292).abs() < 1e-4, "{l}");
     }
 }
+
+/// Point de montage annoncé par un caster amont (ligne STR de sa sourcetable).
+#[derive(Debug, PartialEq)]
+pub struct SourceEntry {
+    pub name: String,
+    pub identifier: String,
+    pub format: String,
+    pub country: String,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+/// Extrait les lignes STR d'une sourcetable. Les autres lignes (CAS, NET, ENDSOURCETABLE) sont ignorées.
+pub fn parse_sourcetable(body: &str) -> Vec<SourceEntry> {
+    body.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.trim_end_matches('\r').split(';').collect();
+            if f.len() < 9 || f[0] != "STR" {
+                return None;
+            }
+            Some(SourceEntry {
+                name: f[1].to_string(),
+                identifier: f[2].to_string(),
+                format: f[3].to_string(),
+                country: f[8].to_string(),
+                lat: f.get(9).and_then(|v| v.parse().ok()).unwrap_or(0.0),
+                lon: f.get(10).and_then(|v| v.parse().ok()).unwrap_or(0.0),
+            })
+        })
+        .collect()
+}
+
+/// Lit la sourcetable de l'amont. Les identifiants ne sont envoyés qu'à cet amont, et jamais renvoyés.
+pub async fn list_mounts(up: &Upstream) -> Result<Vec<SourceEntry>, String> {
+    let secs = Duration::from_secs(10);
+    let mut s = tokio::time::timeout(secs, TcpStream::connect((up.host.as_str(), up.port)))
+        .await
+        .map_err(|_| "délai de connexion dépassé".to_string())?
+        .map_err(|e| format!("connexion : {e}"))?;
+    let auth = if up.user.is_empty() && up.pass.is_empty() {
+        String::new()
+    } else {
+        format!("Authorization: Basic {}\r\n", base64_encode(format!("{}:{}", up.user, up.pass).as_bytes()))
+    };
+    let req = format!(
+        "GET / HTTP/1.1\r\nHost: {}:{}\r\nNtrip-Version: Ntrip/2.0\r\nUser-Agent: NTRIP rtkcast/{}\r\n{}Connection: close\r\n\r\n",
+        up.host, up.port, env!("CARGO_PKG_VERSION"), auth
+    );
+    s.write_all(req.as_bytes()).await.map_err(|e| format!("envoi : {e}"))?;
+    let mut buf = Vec::new();
+    tokio::time::timeout(secs, (&mut s).take(256 * 1024).read_to_end(&mut buf))
+        .await
+        .map_err(|_| "délai de lecture dépassé".to_string())?
+        .map_err(|e| format!("lecture : {e}"))?;
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let status = text.lines().next().unwrap_or("").to_string();
+    let ok = status.starts_with("SOURCETABLE 200") || (status.starts_with("HTTP/") && status.split_whitespace().nth(1) == Some("200"));
+    if !ok {
+        return Err(if status.contains(" 401") { "identifiants refusés par l'amont".to_string() } else { format!("réponse « {status} »") });
+    }
+    let body = match text.find("\r\n\r\n") {
+        Some(i) => &text[i + 4..],
+        None => &text[..],
+    };
+    Ok(parse_sourcetable(body))
+}
+
+#[cfg(test)]
+mod sourcetable_tests {
+    use super::*;
+
+    #[test]
+    fn str_lines_only() {
+        let body = "CAS;crtk.net;2101;x;y;0;FRA;45.9;-1.0;0.0.0.0;0;x\r\nNET;ASSO;X;B;N;a;b;c;none\r\nSTR;1234;HUN;RTCM3;1004,1005;2;GLO+GAL;NONE;HUN;47.538;22.774;0;0;NTRIP RTKBase\r\nSTR;ELLO;UM980;RTCM3;1005;2;GPS;NONE;FRA;42.44;2.03;0;0;x\r\nENDSOURCETABLE\r\n";
+        let v = parse_sourcetable(body);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].name, "1234");
+        assert_eq!(v[1].name, "ELLO");
+        assert_eq!(v[1].country, "FRA");
+        assert_eq!(v[1].format, "RTCM3");
+        assert!((v[1].lat - 42.44).abs() < 1e-9 && (v[1].lon - 2.03).abs() < 1e-9);
+    }
+
+    #[test]
+    fn short_or_broken_lines_are_skipped() {
+        assert!(parse_sourcetable("STR;ELLO\r\nSTR;X;Y\r\n").is_empty());
+    }
+}
