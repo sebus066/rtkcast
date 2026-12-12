@@ -19,6 +19,10 @@ th{color:var(--mu);font-weight:500;border-bottom:1px solid var(--line)}tr+tr td{
 .attr{position:absolute;left:8px;bottom:6px;font-size:11px;background:rgba(14,19,25,.75);padding:1px 6px;border-radius:4px}
 .legend{position:absolute;left:8px;top:8px;font-size:12px;background:rgba(14,19,25,.82);padding:6px 10px;border-radius:6px}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 8px}.legend i:first-child{margin-left:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row input{background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit}
+button{background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--ac)}.bad{color:var(--ko)}
 .fix4{color:var(--ok)}.fix5{color:var(--warn)}code{color:var(--ac)}
 </style></head><body>
 <header><h1>RTKcast</h1><span class="mu" id="host"></span></header>
@@ -36,6 +40,7 @@ th{color:var(--mu);font-weight:500;border-bottom:1px solid var(--line)}tr+tr td{
 <div class="attr" id="attr"></div></div></div>
 <h2>Mountpoints</h2><div class="card"><table id="mt"></table></div>
 <h2>Rovers connectés</h2><div class="card"><table id="rv"></table></div>
+<h2>Réglages</h2><div class="card" style="padding:14px" id="adm"></div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -133,5 +138,41 @@ async function tick(){
    (r.length?r.map(x=>`<tr><td>${x.user}<td><code>${x.mount}</code><td class="fix${x.fix}">${x.fix==null?"—":fixName[x.fix]||x.fix}<td>${x.lat==null?"—":x.lat.toFixed(5)+", "+x.lon.toFixed(5)}<td>${dur(x.uptime)}<td>${kb(x.bytes_out)}<td>${x.lagged}`).join(""):"<tr><td class=mu>aucun rover");
  }catch(e){$("host").textContent="serveur injoignable"}
 }
-tick();setInterval(tick,1000);
+// ------------------------------------------------------------------ réglages (session administrateur)
+const post=(url,data)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(data)})
+  .then(async r=>({ok:r.ok,j:await r.json().catch(()=>({}))}));
+async function admin(){
+ const box=$("adm");
+ const s=await fetch("/api/admin/session").then(r=>r.json()).catch(()=>null);
+ if(!s){box.textContent="serveur injoignable";return}
+ if(!s.enabled){box.innerHTML='<span class=mu>Réglages désactivés : ajoute une section <code>[admin]</code> avec un mot de passe haché dans rtkcast.toml, puis redémarre.</span>';return}
+ if(!s.admin){
+  box.innerHTML='<form id="lg" class=row><label>Mot de passe administrateur <input type=password name=password autocomplete=current-password required></label> <button>Se connecter</button> <span id="lgerr" class=bad></span></form>';
+  $("lg").onsubmit=async e=>{e.preventDefault();const r=await post("/api/admin/login",Object.fromEntries(new FormData(e.target)));
+   if(r.ok)admin();else $("lgerr").textContent=r.j.error||"échec"};
+  return;
+ }
+ const users=await fetch("/api/admin/users").then(r=>r.json());
+ if(!Array.isArray(users)){return admin()}
+ box.innerHTML=`<div class=row style="justify-content:space-between"><b>Rovers</b><button id="lo">Se déconnecter</button></div>
+ <table><tr><th>Identifiant<th>Connexions max<th>Points de montage<th></tr>`+
+ users.map(u=>`<tr><td><code>${esc(u.name)}</code><td>${u.max_connections}<td class=mu>${u.mounts.length?esc(u.mounts.join(", ")):"tous"}<td><button data-pw="${esc(u.name)}">Mot de passe</button> <button data-del="${esc(u.name)}">Supprimer</button>`).join("")+
+ `</table><h2>Ajouter un rover</h2><form id="addu" class=row>
+  <input name=name placeholder="identifiant" required>
+  <input name=password type=password placeholder="mot de passe (6 car. min)" required autocomplete=new-password>
+  <input name=max_connections type=number min=1 value=3 style="width:80px">
+  <input name=mounts placeholder="montages (vide = tous)">
+  <button>Ajouter</button> <span id="adderr" class=bad></span></form>
+  <p class=mu style="font-size:12px">Les mots de passe sont envoyés au caster, qui ne garde que leur haché. Le champ « Mot de passe » demande le nouveau mot de passe dans une fenêtre du navigateur.</p>`;
+ $("lo").onclick=async()=>{await post("/api/admin/logout",{});admin()};
+ box.querySelectorAll("[data-pw]").forEach(b=>b.onclick=async()=>{
+  const pw=prompt("Nouveau mot de passe pour "+b.dataset.pw+" (6 caractères minimum)");if(!pw)return;
+  const r=await post("/api/admin/users",{name:b.dataset.pw,password:pw});if(!r.ok)alert(r.j.error||"échec");admin()});
+ box.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
+  if(!confirm("Supprimer le rover "+b.dataset.del+" ?"))return;
+  const r=await post("/api/admin/users/delete",{name:b.dataset.del});if(!r.ok)alert(r.j.error||"échec");admin()});
+ $("addu").onsubmit=async e=>{e.preventDefault();const r=await post("/api/admin/users",Object.fromEntries(new FormData(e.target)));
+  if(r.ok)admin();else $("adderr").textContent=r.j.error||"échec"};
+}
+tick();setInterval(tick,1000);admin();
 </script></body></html>

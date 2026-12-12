@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasher;
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use argon2::password_hash::rand_core::{OsRng, RngCore};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, Semaphore};
 
@@ -65,6 +66,12 @@ pub struct Hub {
     verify_cache: Mutex<HashMap<u64, u64>>,
     hasher: RandomState,
     dummy_hash: String,
+    /// Comptes rovers, modifiables par les réglages web.
+    pub users: RwLock<Vec<UserCfg>>,
+    /// Sessions d'administration : jeton -> expiration.
+    pub sessions: Mutex<HashMap<String, Instant>>,
+    /// Une seule écriture du fichier de configuration à la fois.
+    pub write_lock: Mutex<()>,
 }
 
 /// Les types dont le dernier exemplaire est mémorisé pour les nouveaux arrivants.
@@ -90,6 +97,9 @@ impl Hub {
             })
             .collect();
         Arc::new(Hub {
+            users: RwLock::new(cfg.users.clone()),
+            sessions: Mutex::new(HashMap::new()),
+            write_lock: Mutex::new(()),
             cfg,
             mounts,
             rovers: Mutex::new(HashMap::new()),
@@ -106,7 +116,7 @@ impl Hub {
     }
 
     pub fn auth_required(&self) -> bool {
-        !self.cfg.users.is_empty()
+        !self.users.read().unwrap().is_empty()
     }
 
     pub fn is_banned(&self, ip: IpAddr) -> bool {
@@ -164,9 +174,25 @@ impl Hub {
 
     /// Vérifie identifiant, mot de passe et droit sur le mountpoint.
     pub async fn check_user(self: &Arc<Self>, user: &str, pass: &str, mount: &str) -> bool {
-        let u = self.cfg.users.iter().find(|u| u.name == user);
-        let ok = self.verify(u.map(|u| u.password.as_str()), pass).await;
+        let u = self.users.read().unwrap().iter().find(|u| u.name == user).cloned();
+        let ok = self.verify(u.as_ref().map(|u| u.password.as_str()), pass).await;
         ok && u.is_some_and(|u| u.mounts.is_empty() || u.mounts.iter().any(|m| m == mount))
+    }
+
+    /// Ouvre une session d'administration valable 12 h et renvoie son jeton.
+    pub fn new_session(&self) -> String {
+        let mut b = [0u8; 32];
+        OsRng.fill_bytes(&mut b);
+        let tok: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        self.sessions.lock().unwrap().insert(tok.clone(), Instant::now() + Duration::from_secs(12 * 3600));
+        tok
+    }
+
+    pub fn session_ok(&self, tok: &str) -> bool {
+        let now = Instant::now();
+        let mut s = self.sessions.lock().unwrap();
+        s.retain(|_, exp| *exp > now);
+        s.contains_key(tok)
     }
 
     /// Distance en km entre deux positions (haversine).
@@ -218,8 +244,9 @@ impl Hub {
                 return Err("mountpoint plein");
             }
         }
-        if let Some(u) = self.cfg.users.iter().find(|u| u.name == user) {
-            if reg.values().filter(|r| r.user == user).count() >= u.max_connections {
+        let max = self.users.read().unwrap().iter().find(|u| u.name == user).map(|u| u.max_connections);
+        if let Some(max) = max {
+            if reg.values().filter(|r| r.user == user).count() >= max {
                 return Err("trop de connexions pour cet identifiant");
             }
         }

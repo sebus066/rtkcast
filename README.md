@@ -106,6 +106,17 @@ Le mot de passe de l'URL doit rester en clair dans le TOML, puisqu'il sert à s'
 
 Le tableau de bord place les bases avec leurs `lat`/`lon` du TOML et les rovers avec la position GGA qu'ils envoient. Le fond vient par défaut de l'IGN (Plan IGN, sans clé) ; c'est le navigateur qui charge les tuiles, pas le caster. Pour un autre fond, ou aucun, régler `map_tiles` et `map_attribution` dans `[server]` (voir `config/rtkcast.example.toml`). Le fond nécessite un accès internet côté navigateur ; sans lui, les points s'affichent quand même.
 
+### Réglages web
+
+Le tableau de bord contient une section **Réglages** protégée par un mot de passe administrateur (`[admin]` dans `rtkcast.toml`, haché comme les autres). On y gère les rovers : changer un mot de passe, ajouter un rover (identifiant, mot de passe, connexions max, points de montage autorisés) ou le supprimer. Les changements sont écrits dans `rtkcast.toml` et appliqués tout de suite, sans redémarrage ; les rovers déjà connectés ne sont pas coupés.
+
+Points à connaître :
+- Le fichier est réécrit : les blocs `[[user]]` sont remplacés, le reste est conservé, mais les commentaires placés à l'intérieur d'un bloc `[[user]]` disparaissent.
+- Le conteneur doit pouvoir écrire dans le dossier `config` : `docker-compose.yml` ne monte plus ce dossier en lecture seule, et l'utilisateur du conteneur doit être celui qui possède le dossier (`user:` dans le compose, géré par `install.sh`).
+- La session administrateur dure 12 h et utilise un cookie `HttpOnly`, `SameSite=Strict`. Le réglage des mots de passe ne passe que par le tunnel SSH : la page n'est pas exposée sur le réseau, et le trafic n'est pas chiffré.
+- Sans section `[admin]`, la section Réglages est désactivée et le tableau de bord reste en lecture seule.
+- Supprimer le dernier rover désactive l'authentification des rovers.
+
 ### Mots de passe
 
 Générer un haché argon2id et le coller à la place du mot de passe, dans `[[user]]` (`password`) ou `[[mountpoint]]` (`source_password`) :

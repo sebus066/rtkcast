@@ -57,6 +57,9 @@ async fn main() {
             util::log(&format!("ATTENTION utilisateur {} : mot de passe en clair, utiliser `rtkcast hash-password`", u.name));
         }
     }
+    if cfg.admin.is_none() {
+        util::log("réglages web désactivés : ajouter une section [admin] dans rtkcast.toml");
+    }
     let hub = hub::Hub::new(cfg);
 
     let ntrip_l = bind(&s.bind, s.ntrip_port).await;
@@ -99,7 +102,7 @@ async fn serve(l: TcpListener, hub: Arc<hub::Hub>, ntrip: bool) {
                 if ntrip {
                     tokio::spawn(ntrip::handle(s, peer, h));
                 } else {
-                    tokio::spawn(http::handle(s, h));
+                    tokio::spawn(http::handle(s, peer, h));
                 }
             }
             Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,

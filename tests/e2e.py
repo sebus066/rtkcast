@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Test de bout en bout : lance RTKcast, simule une base et des rovers (v1 et v2)."""
-import base64, json, os, socket, subprocess, sys, tempfile, time, urllib.request
+import base64, json, os, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NT, HT = 22101, 28080
@@ -35,6 +35,16 @@ def basic(u, p): return "Basic " + base64.b64encode(f"{u}:{p}".encode()).decode(
 
 def api(p): return json.load(urllib.request.urlopen(f"http://127.0.0.1:{HT}/api/{p}"))
 
+def req(method, path, data=None, cookie=None):
+    body = urllib.parse.urlencode(data).encode() if data is not None else None
+    headers = {"Content-Type": "application/x-www-form-urlencoded"} if data is not None else {}
+    if cookie: headers["Cookie"] = cookie
+    r = urllib.request.Request(f"http://127.0.0.1:{HT}{path}", data=body, method=method, headers=headers)
+    try:
+        resp = urllib.request.urlopen(r, timeout=5); return resp.status, resp.headers, resp.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read().decode()
+
 def check(name, cond):
     print(("OK   " if cond else "FAIL ") + name)
     if not cond: check.bad += 1
@@ -43,7 +53,7 @@ check.bad = 0
 subprocess.run(["cargo", "build", "-q"], cwd=ROOT, check=True)
 BIN = os.path.join(ROOT, "target/debug/rtkcast")
 def argon(pw): return subprocess.run([BIN, "hash-password", pw], capture_output=True, text=True, check=True).stdout.strip()
-H_ROVER, H_SRC2 = argon("pw"), argon("srcpw2")
+H_ROVER, H_SRC2, H_ADMIN = argon("pw"), argon("srcpw2"), argon("admin-pw")
 assert H_ROVER.startswith("$argon2id$") and H_ROVER != argon("pw")
 
 cfg = f"""
@@ -53,6 +63,8 @@ http_port = {HT}
 base_timeout_secs = 2
 ban_after = 5
 ban_secs = 60
+[admin]
+password = "{H_ADMIN}"
 [[mountpoint]]
 name = "ERR01"
 source_password = "srcpw"
@@ -305,6 +317,43 @@ upstream = "ntrip://rov:pw@127.0.0.1:{NT}/NOPE"
     check("base de A tombée : le relais passe hors ligne", wait_off := (lambda: (time.sleep(3.5), not mnt("RELAY")["online"])[1])())
     nb = conn(); nb.sendall(b"SOURCE srcpw /ERR01\r\n\r\n"); nb.recv(100); abase.update(s=nb, chunked=False)
     check("base de A de retour : le relais se reconnecte", wait(lambda: mnt("RELAY")["online"], 12))
+
+    # ---- réglages web : connexion administrateur et mots de passe des rovers
+    st, _, _ = req("POST", "/api/admin/login", {"password": "faux"})
+    check("admin : mauvais mot de passe refusé", st == 401)
+    st, h, _ = req("POST", "/api/admin/login", {"password": "admin-pw"})
+    ck = (h.get("Set-Cookie") or "").split(";")[0]
+    check("admin : connexion acceptée, cookie de session", st == 200 and ck.startswith("rtk_session=") and len(ck) > 40)
+    st, _, b = req("GET", "/api/admin/session", cookie=ck)
+    check("admin : session reconnue", '"admin":true' in b)
+    st, _, _ = req("GET", "/api/admin/users")
+    check("admin : liste refusée sans session", st == 401)
+    st, _, b = req("GET", "/api/admin/users", cookie=ck)
+    check("admin : liste des rovers sans mots de passe", st == 200 and "rov" in b and "argon2" not in b)
+    st, _, _ = req("POST", "/api/admin/users", {"name": "rov", "password": "nouveau-mdp"}, cookie=ck)
+    check("admin : mot de passe du rover changé", st == 200)
+    cfgtxt = open(tmp.name).read()
+    check("admin : fichier réécrit, mot de passe haché", "nouveau-mdp" not in cfgtxt and "$argon2id$" in cfgtxt)
+    check("admin : réglages du serveur et points de montage conservés", "[server]" in cfgtxt and 'name = "ERR01"' in cfgtxt and "[admin]" in cfgtxt)
+    r = conn(); r.sendall(f"GET /ERR01 HTTP/1.0\r\nAuthorization: {basic('rov','nouveau-mdp')}\r\n\r\n".encode())
+    check("rover : nouveau mot de passe accepté", readhead(r).startswith(b"ICY 200"))
+    r.close()
+    r = conn(); r.sendall(f"GET /ERR01 HTTP/1.0\r\nAuthorization: {basic('rov','pw')}\r\n\r\n".encode())
+    check("rover : ancien mot de passe refusé", b"401" in r.recv(200))
+    r.close()
+    st, _, _ = req("POST", "/api/admin/users", {"name": "bad name", "password": "xxxxxx"}, cookie=ck)
+    check("admin : identifiant invalide refusé", st == 400)
+    st, _, _ = req("POST", "/api/admin/users", {"name": "nouveau", "password": "court"}, cookie=ck)
+    check("admin : mot de passe trop court refusé", st == 400)
+    st, _, _ = req("POST", "/api/admin/users", {"name": "nouveau", "password": "secret123", "mounts": "INCONNU"}, cookie=ck)
+    check("admin : point de montage inconnu refusé", st == 400)
+    st, _, _ = req("POST", "/api/admin/users", {"name": "terrain", "password": "secret123", "mounts": "ERR01", "max_connections": "2"}, cookie=ck)
+    check("admin : nouveau rover créé", st == 200 and 'name = "terrain"' in open(tmp.name).read())
+    st, _, _ = req("POST", "/api/admin/users/delete", {"name": "terrain"}, cookie=ck)
+    check("admin : rover supprimé", st == 200 and 'name = "terrain"' not in open(tmp.name).read())
+    st, _, _ = req("POST", "/api/admin/logout", cookie=ck)
+    st, _, _ = req("GET", "/api/admin/users", cookie=ck)
+    check("admin : déconnexion effective", st == 401)
 
     # bannissement après 5 échecs
     for _ in range(5):

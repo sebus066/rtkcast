@@ -50,10 +50,11 @@ docker pull -q "$IMAGE" >/dev/null || die "impossible de télécharger l'image."
 
 rnd()  { head -c 64 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20; }
 hash() { printf '%s\n' "$1" | docker run --rm -i --entrypoint /rtkcast "$IMAGE" hash-password; }
-BASE_PW="$(rnd)"; ROVER_PW="$(rnd)"
+BASE_PW="$(rnd)"; ROVER_PW="$(rnd)"; ADMIN_PW="$(rnd)"
 say "Mots de passe générés et hachés (argon2id)"
-BASE_HASH="$(hash "$BASE_PW")"; ROVER_HASH="$(hash "$ROVER_PW")"
-case "$BASE_HASH$ROVER_HASH" in *'$argon2id$'*'$argon2id$'*) ;; *) die "le hachage des mots de passe a échoué.";; esac
+BASE_HASH="$(hash "$BASE_PW")"; ROVER_HASH="$(hash "$ROVER_PW")"; ADMIN_HASH="$(hash "$ADMIN_PW")"
+case "$BASE_HASH$ROVER_HASH$ADMIN_HASH" in *'$argon2id$'*'$argon2id$'*'$argon2id$'*) ;; *) die "le hachage des mots de passe a échoué.";; esac
+RUN_AS="$(id -u):$(id -g)"
 
 cat > "$DIR/config/rtkcast.toml" <<TOML
 [server]
@@ -68,6 +69,10 @@ lon = $LON
 [[user]]
 name = "rover1"
 password = "$ROVER_HASH"
+
+# Réglages web : connexion administrateur (tableau de bord, section Réglages)
+[admin]
+password = "$ADMIN_HASH"
 TOML
 
 cat > "$DIR/docker-compose.yml" <<YML
@@ -75,12 +80,13 @@ services:
   rtkcast:
     image: $IMAGE
     container_name: rtkcast
+    user: "$RUN_AS"                  # même utilisateur que ce script : le caster peut écrire sa configuration
     restart: unless-stopped
     ports:
       - "$NTRIP_PORT:2101"             # NTRIP
       - "127.0.0.1:$WEB_PORT:8080"     # tableau de bord, local au serveur
     volumes:
-      - ./config:/config:ro
+      - ./config:/config
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -91,6 +97,7 @@ YML
 ( umask 077; cat > "$DIR/mots-de-passe.txt" <<TXT
 Base ($MOUNT) : $BASE_PW
 Rover (rover1) : $ROVER_PW
+Administrateur (réglages web) : $ADMIN_PW
 TXT
 )
 chmod 600 "$DIR/mots-de-passe.txt"
@@ -116,6 +123,7 @@ RTKcast tourne.
   Base GNSS :  serveur $IP, port $NTRIP_PORT, point de montage $MOUNT, mot de passe $BASE_PW
   Rover     :  serveur $IP, port $NTRIP_PORT, point de montage $MOUNT (ou NEAR),
                identifiant rover1, mot de passe $ROVER_PW
+  Réglages  :  http://localhost:$WEB_PORT (via le tunnel SSH), administrateur, mot de passe $ADMIN_PW
 
 Les mots de passe sont aussi dans $DIR/mots-de-passe.txt (à supprimer une fois notés).
 Journal : docker logs -f rtkcast      Arrêt : cd $DIR && $COMPOSE down

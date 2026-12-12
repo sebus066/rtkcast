@@ -80,6 +80,13 @@ fn d_format() -> String { "RTCM 3.2".into() }
 fn d_nav() -> String { "GPS+GLO+GAL+BDS".into() }
 fn d_country() -> String { "FRA".into() }
 
+/// Réglages web : connexion administrateur. Sans cette section, les réglages sont désactivés.
+#[derive(Deserialize, Clone)]
+pub struct AdminCfg {
+    /// Haché argon2id du mot de passe administrateur.
+    pub password: String,
+}
+
 #[derive(Deserialize, Clone)]
 pub struct UserCfg {
     pub name: String,
@@ -102,12 +109,18 @@ pub struct Config {
     pub mountpoints: Vec<MountCfg>,
     #[serde(default, rename = "user")]
     pub users: Vec<UserCfg>,
+    #[serde(default)]
+    pub admin: Option<AdminCfg>,
+    /// Fichier lu au démarrage, réécrit par les réglages web.
+    #[serde(skip)]
+    pub path: String,
 }
 
 impl Config {
     pub fn load(path: &str) -> Result<Config, String> {
         let txt = std::fs::read_to_string(path).map_err(|e| format!("lecture de {path} : {e}"))?;
-        let cfg: Config = toml::from_str(&txt).map_err(|e| format!("{path} : {e}"))?;
+        let mut cfg: Config = toml::from_str(&txt).map_err(|e| format!("{path} : {e}"))?;
+        cfg.path = path.to_string();
         if cfg.mountpoints.is_empty() {
             return Err("aucun [[mountpoint]] dans la configuration".into());
         }
@@ -136,5 +149,77 @@ impl Config {
             }
         }
         Ok(cfg)
+    }
+}
+
+/// Identifiant de rover : lettres, chiffres, `.`, `_` et `-`, 32 caractères au plus.
+pub fn valid_name(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+fn quote(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Remplace les blocs [[user]] du fichier par `users`, en gardant le reste tel quel.
+/// Les commentaires situés à l'intérieur d'un bloc [[user]] sont perdus.
+pub fn write_users(path: &str, users: &[UserCfg]) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("lecture de {path} : {e}"))?;
+    let mut out = String::new();
+    let mut skipping = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t == "[[user]]" {
+            skipping = true;
+            continue;
+        }
+        if t.starts_with('[') {
+            skipping = false;
+        }
+        if !skipping {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    while out.ends_with("\n\n") {
+        out.pop();
+    }
+    for u in users {
+        let mounts: Vec<String> = u.mounts.iter().map(|m| quote(m)).collect();
+        out.push_str(&format!(
+            "\n[[user]]\nname = {}\npassword = {}\nmounts = [{}]\nmax_connections = {}\n",
+            quote(&u.name),
+            quote(&u.password),
+            mounts.join(", "),
+            u.max_connections
+        ));
+    }
+    let tmp = format!("{path}.tmp");
+    std::fs::write(&tmp, out).map_err(|e| format!("écriture de {tmp} : {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("remplacement de {path} : {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrites_only_users() {
+        let p = std::env::temp_dir().join(format!("rtkcast-test-{}.toml", std::process::id()));
+        std::fs::write(
+            &p,
+            "# en-tête\n[server]\nhost_name = \"x\"\n\n[[mountpoint]]\nname = \"A\"\nsource_password = \"s\"\n\n[[user]]\nname = \"old\"\npassword = \"p\"\n",
+        )
+        .unwrap();
+        let users = vec![UserCfg { name: "new".into(), password: "$argon2id$x".into(), mounts: vec!["A".into()], max_connections: 2 }];
+        write_users(p.to_str().unwrap(), &users).unwrap();
+        let cfg: Config = toml::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(cfg.server.host_name, "x");
+        assert_eq!(cfg.mountpoints.len(), 1);
+        assert_eq!(cfg.users.len(), 1);
+        assert_eq!(cfg.users[0].name, "new");
+        assert_eq!(cfg.users[0].mounts, vec!["A".to_string()]);
+        assert_eq!(cfg.users[0].max_connections, 2);
+        std::fs::remove_file(&p).ok();
     }
 }
