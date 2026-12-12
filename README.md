@@ -1,8 +1,42 @@
-# RTKcast
+<p align="center">
+  <img src="docs/banner.svg" alt="RTKcast : le caster NTRIP léger, écrit de zéro en Rust" width="100%">
+</p>
 
-Caster NTRIP v1 et v2 léger, écrit de zéro en Rust. Il reçoit les corrections RTCM 3 de bases GNSS (par exemple un UM980) et les relaie à tous les rovers connectés.
+<p align="center">
+  <a href="https://github.com/sebus066/rtkcast/actions/workflows/docker.yml"><img alt="Tests et image" src="https://github.com/sebus066/rtkcast/actions/workflows/docker.yml/badge.svg"></a>
+  <img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-3ecf8e">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-sans%20framework-dea584?logo=rust&logoColor=white">
+  <img alt="Image Docker amd64 et arm64" src="https://img.shields.io/badge/docker-amd64%20%7C%20arm64-4aa3ff?logo=docker&logoColor=white">
+  <img alt="NTRIP v1 et v2" src="https://img.shields.io/badge/NTRIP-v1%20%7C%20v2-f5a524">
+</p>
 
-- binaire statique d'environ 600 Ko, aucune base de données
+<p align="center">
+  <b>Une base RTK. Tous vos rovers. Un binaire de moins de 1 Mo.</b><br>
+  <a href="#démarrage-rapide">Démarrage</a> ·
+  <a href="#fonctionnalités">Fonctionnalités</a> ·
+  <a href="#image-docker">Docker</a> ·
+  <a href="#near">NEAR</a> ·
+  <a href="#relais-amont">Relais</a> ·
+  <a href="#carte">Carte</a> ·
+  <a href="#mots-de-passe">Mots de passe</a>
+</p>
+
+---
+
+RTKcast est un caster NTRIP v1 et v2 écrit de zéro en Rust. Il reçoit les corrections RTCM 3 de bases GNSS (par exemple un UM980), les relaie en temps réel à tous les rovers connectés, et affiche l'ensemble sur un tableau de bord web avec carte.
+
+## Démarrage rapide
+
+```bash
+docker run -d --name rtkcast -p 2101:2101 -p 127.0.0.1:8080:8080 \
+  -v "$PWD/config:/config:ro" ghcr.io/sebus066/rtkcast:latest
+```
+
+après avoir copié `config/rtkcast.example.toml` en `config/rtkcast.toml` et changé les mots de passe. Sans Docker : `cargo run --release`. Détails plus bas.
+
+## Fonctionnalités
+
+- binaire statique de moins de 1 Mo (environ 700 Ko sur Mac, 1 Mo en musl pour Docker), aucune base de données
 - NTRIP v1 (`SOURCE`) et v2 (`POST`, transfert chunked) côté base ; v1 et v2 côté rover
 - sourcetable générée à partir des bases en ligne et des messages réellement reçus
 - parseur RTCM 3 avec contrôle CRC-24Q ; le dernier 1005/1006/1033… est rejoué aux nouveaux rovers, qui n'attendent pas 10 s
