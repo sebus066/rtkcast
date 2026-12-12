@@ -34,6 +34,19 @@ docker run -d --name rtkcast -p 2101:2101 -p 127.0.0.1:8080:8080 \
 
 après avoir copié `config/rtkcast.example.toml` en `config/rtkcast.toml` et changé les mots de passe. Sans Docker : `cargo run --release`. Détails plus bas.
 
+## Installation sur un serveur (une commande)
+
+Sur un serveur Linux avec Docker, en SSH :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sebus066/rtkcast/main/install.sh -o install.sh
+bash install.sh
+```
+
+Le script pose trois questions (nom du point de montage, latitude et longitude de la base), trouve des ports libres à partir de 2102 et 8081, génère les mots de passe, les hache en argon2id, écrit la configuration dans `~/my-server/rtkcast` et lance le conteneur. Il ne modifie aucun autre conteneur. Les mots de passe s'affichent à la fin et sont enregistrés dans `mots-de-passe.txt` (droits 600). Variables facultatives : `RTKCAST_DIR`, `MOUNT`, `LAT`, `LON`, `NTRIP_PORT`, `WEB_PORT`, pour une installation sans questions.
+
+Le script refuse de remplacer une configuration existante.
+
 ## Fonctionnalités
 
 - binaire statique d'environ 1 Mo (700 Ko sur Mac, 1 Mo en musl pour Docker), aucune base de données
