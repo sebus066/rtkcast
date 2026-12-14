@@ -89,7 +89,7 @@ Dans la configuration NTRIP de ta base (RTKBase, ou un récepteur qui envoie ses
 
 ### Un rover
 
-Dans ton appli (CentipedeMap, par exemple) :
+Dans ton appli (RTKterrain, par exemple) :
 
 | Champ | Valeur |
 |---|---|
