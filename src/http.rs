@@ -36,8 +36,29 @@ fn err(status: &'static str, msg: &str) -> Reply {
     json_reply(status, format!("{{\"error\":{}}}", json_str(msg)))
 }
 
+/// Adresse réelle du client. Derrière un reverse proxy (Caddy), le pair est une
+/// adresse privée du réseau Docker : on lit alors la dernière entrée de
+/// X-Forwarded-For, celle ajoutée par le proxy. Une adresse publique ne peut
+/// jamais utiliser cet en-tête pour se faire passer pour une autre.
+pub fn client_ip(peer: IpAddr, forwarded: Option<&str>) -> IpAddr {
+    if !is_private(peer) {
+        return peer;
+    }
+    forwarded
+        .and_then(|f| f.rsplit(',').next())
+        .and_then(|s| s.trim().parse::<IpAddr>().ok())
+        .unwrap_or(peer)
+}
+
+fn is_private(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(a) => a.is_private() || a.is_loopback(),
+        IpAddr::V6(a) => a.is_loopback() || (a.segments()[0] & 0xfe00) == 0xfc00,
+    }
+}
+
 pub async fn handle(mut s: TcpStream, peer: SocketAddr, hub: Arc<Hub>) {
-    let ip = peer.ip();
+    let peer_ip = peer.ip();
     let Some((head, mut body)) = crate::ntrip::read_head(&mut s).await else { return };
     let mut lines = head.split("\r\n");
     let mut t = lines.next().unwrap_or("").split_whitespace();
@@ -47,6 +68,7 @@ pub async fn handle(mut s: TcpStream, peer: SocketAddr, hub: Arc<Hub>) {
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
         .collect();
+    let ip = client_ip(peer_ip, headers.get("x-forwarded-for").map(String::as_str));
     let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
     if len > MAX_BODY {
         send(&mut s, &reply("413 Payload Too Large", "text/plain", "trop gros")).await;
@@ -558,4 +580,39 @@ fn rovers(h: &Hub) -> String {
         })
         .collect();
     format!("[{}]", items.join(","))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn public_peer_ignores_forwarded_header() {
+        assert_eq!(client_ip(ip("37.168.1.2"), Some("9.9.9.9")), ip("37.168.1.2"));
+    }
+
+    #[test]
+    fn private_peer_uses_last_forwarded_entry() {
+        // Le proxy ajoute l'adresse qu'il a reçue en dernier ; la première peut être forgée.
+        assert_eq!(client_ip(ip("172.18.0.3"), Some("1.1.1.1, 37.168.1.2")), ip("37.168.1.2"));
+    }
+
+    #[test]
+    fn private_peer_without_header_keeps_peer() {
+        assert_eq!(client_ip(ip("172.18.0.3"), None), ip("172.18.0.3"));
+        assert_eq!(client_ip(ip("172.18.0.3"), Some("pas une ip")), ip("172.18.0.3"));
+    }
+
+    #[test]
+    fn detects_private_ranges() {
+        assert!(is_private(ip("192.168.1.4")));
+        assert!(is_private(ip("127.0.0.1")));
+        assert!(is_private(ip("fd00::1")));
+        assert!(!is_private(ip("37.168.1.2")));
+        assert!(!is_private(ip("2001:db8::1")));
+    }
 }

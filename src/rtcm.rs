@@ -96,7 +96,7 @@ impl Parser {
 pub fn build(msg_type: u16, extra: usize) -> Vec<u8> {
     let len = 2 + extra;
     let mut f = vec![0xD3, (len >> 8) as u8 & 0x03, len as u8, (msg_type >> 4) as u8, ((msg_type & 0xF) << 4) as u8];
-    f.extend(std::iter::repeat(0x5A).take(extra));
+    f.extend(std::iter::repeat_n(0x5A, extra));
     let c = crc24q(&f);
     f.extend_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8]);
     f
