@@ -81,10 +81,31 @@ fn d_nav() -> String { "GPS+GLO+GAL+BDS".into() }
 fn d_country() -> String { "FRA".into() }
 
 /// Réglages web : connexion administrateur. Sans cette section, les réglages sont désactivés.
-#[derive(Deserialize, Serialize, Clone)]
+/// Rôles des comptes d'administration.
+pub const ROLES: [&str; 2] = ["admin", "lecture"];
+
+#[derive(Deserialize, Serialize, Clone, Default)]
 pub struct AdminCfg {
-    /// Haché argon2id du mot de passe administrateur.
+    /// Ancien mot de passe unique (haché) : migré vers le compte `admin` au chargement.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub password: String,
+    /// Comptes d'administration.
+    #[serde(default, rename = "account")]
+    pub accounts: Vec<AdminAccount>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+pub struct AdminAccount {
+    pub name: String,
+    /// Haché argon2id du mot de passe.
+    pub password: String,
+    /// `admin` (tout) ou `lecture` (consultation seule).
+    #[serde(default = "d_role")]
+    pub role: String,
+}
+
+fn d_role() -> String {
+    "admin".into()
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -122,6 +143,13 @@ impl Config {
         let txt = std::fs::read_to_string(path).map_err(|e| format!("lecture de {path} : {e}"))?;
         let mut cfg: Config = toml::from_str(&txt).map_err(|e| format!("{path} : {e}"))?;
         cfg.path = path.to_string();
+        // Migration : l'ancien mot de passe unique devient le compte `admin`.
+        if let Some(a) = cfg.admin.as_mut() {
+            let legacy = std::mem::take(&mut a.password);
+            if !legacy.is_empty() && a.accounts.is_empty() {
+                a.accounts.push(AdminAccount { name: "admin".into(), password: legacy, role: "admin".into() });
+            }
+        }
         Ok(cfg)
     }
 
@@ -141,6 +169,26 @@ impl Config {
         }
         if self.server.near_hysteresis_km < 0.0 {
             return Err("near_hysteresis_km ne peut pas être négatif".into());
+        }
+        if let Some(a) = &self.admin {
+            if a.accounts.is_empty() {
+                return Err("réglages activés sans compte administrateur".into());
+            }
+            let mut seen = std::collections::HashSet::new();
+            for acc in &a.accounts {
+                if !valid_name(&acc.name) {
+                    return Err(format!("nom de compte invalide : {}", acc.name));
+                }
+                if !seen.insert(acc.name.as_str()) {
+                    return Err(format!("compte en double : {}", acc.name));
+                }
+                if !ROLES.contains(&acc.role.as_str()) {
+                    return Err(format!("{} : rôle inconnu (admin ou lecture)", acc.name));
+                }
+            }
+            if !a.accounts.iter().any(|x| x.role == "admin") {
+                return Err("il faut au moins un compte avec le rôle admin".into());
+            }
         }
         let mut names = std::collections::HashSet::new();
         for m in &self.mountpoints {
@@ -213,7 +261,7 @@ mod tests {
         let p = p.to_str().unwrap().to_string();
         std::fs::write(&p, src).unwrap();
         let mut c = Config::read(&p).unwrap();
-        c.admin = Some(AdminCfg { password: h.clone() });
+        c.admin = Some(AdminCfg { password: String::new(), accounts: vec![AdminAccount { name: "admin".into(), password: h.clone(), role: "admin".into() }] });
         c.validate().unwrap();
         write_config(&p, &c).unwrap();
         let back = Config::load(&p).unwrap();
@@ -225,5 +273,34 @@ mod tests {
         assert_eq!(back.users[0].mounts, vec!["A".to_string()]);
         assert!(back.admin.is_some());
         std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn legacy_admin_password_becomes_admin_account() {
+        let h = crate::secret::hash("motdepasse1");
+        let p = std::env::temp_dir().join(format!("rtkcast-legacy-{}.toml", std::process::id()));
+        let p = p.to_str().unwrap().to_string();
+        std::fs::write(&p, format!("[server]\nhttp_port = 8080\n\n[[mountpoint]]\nname = \"A\"\nsource_password = \"{h}\"\nlat = 42.5\nlon = 2.0\n\n[admin]\npassword = \"{h}\"\n")).unwrap();
+        let c = Config::read(&p).unwrap();
+        let a = c.admin.as_ref().unwrap();
+        assert!(a.password.is_empty());
+        assert_eq!(a.accounts.len(), 1);
+        assert_eq!(a.accounts[0].name, "admin");
+        assert_eq!(a.accounts[0].role, "admin");
+        assert!(c.validate().is_ok());
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn admin_accounts_need_an_admin_role() {
+        let h = crate::secret::hash("motdepasse1");
+        let src = format!("[[mountpoint]]\nname = \"A\"\nsource_password = \"{h}\"\nlat = 42.5\nlon = 2.0\n");
+        let mut c: Config = toml::from_str(&src).unwrap();
+        c.admin = Some(AdminCfg { password: String::new(), accounts: vec![AdminAccount { name: "lec".into(), password: h.clone(), role: "lecture".into() }] });
+        assert!(c.validate().is_err());
+        c.admin.as_mut().unwrap().accounts[0].role = "admin".into();
+        assert!(c.validate().is_ok());
+        c.admin.as_mut().unwrap().accounts[0].role = "root".into();
+        assert!(c.validate().is_err());
     }
 }

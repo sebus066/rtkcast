@@ -75,6 +75,7 @@ button:hover{border-color:var(--ac)}.bad{color:var(--ko)}
 .tbl tbody tr:hover td{background:rgba(74,163,255,.04)}
 .right{text-align:right;white-space:nowrap}
 .login{padding:26px 22px;max-width:420px;margin:0 auto}
+.adm.ro .pane:not([data-panel="securite"]) button:not([data-tab]):not(#lo):not(#fsmap),.adm.ro .pane:not([data-panel="securite"]) input,.adm.ro .pane:not([data-panel="securite"]) select{pointer-events:none;opacity:.5}
 .login h3{margin:0 0 4px;font-size:16px}
 .login .field{margin-bottom:16px}
 .toast{position:fixed;right:20px;bottom:20px;max-width:360px;padding:12px 16px;border-radius:10px;background:var(--card);border:1px solid var(--ok);color:var(--tx);box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:13px;z-index:20;transition:opacity .4s,transform .4s}
@@ -218,7 +219,7 @@ const inp=(name,val="",ph="",extra="")=>`<input name="${name}" value="${esc(val?
 const numIn=(name,val,ph="")=>`<input name="${name}" type="number" min="1" value="${val??""}" placeholder="${esc(ph)}">`;
 const field=(label,input,attr="",cls="")=>`<label class="field ${cls}" ${attr}><span>${label}</span>${input}</label>`;
 const check=(name,on,label)=>`<label class="check"><input type="checkbox" name="${name}"${on?" checked":""}> <span>${label}</span></label>`;
-const tabs=[["serveur","Serveur"],["montages","Points de montage"],["rovers","Rovers"],["securite","Sécurité"]];
+const tabs=[["serveur","Serveur"],["montages","Points de montage"],["rovers","Rovers"],["comptes","Comptes"],["securite","Mon mot de passe"]];
 const pane=(k,html)=>`<section class="pane" data-panel="${k}"${adminTab===k?"":" hidden"}>${html}</section>`;
 
 async function admin(){
@@ -228,6 +229,7 @@ async function admin(){
  if(!s.enabled){box.innerHTML='<div class="pane"><h3>Administration désactivée</h3><p class="lead">Ajoute une section <code>[admin]</code> avec un mot de passe haché dans <code>rtkcast.toml</code>, puis redémarre le caster.</p></div>';return}
  if(!s.admin){
   box.innerHTML=`<form id="lg" class="login"><h3>Accès administrateur</h3><p class="lead">Connexion requise pour modifier les réglages.</p>
+   ${field("Identifiant",'<input name="name" value="admin" autocomplete="username" required>')}
    ${field("Mot de passe",'<input name="password" type="password" autocomplete="current-password" required>')}
    <div class="actions"><button class="btn-p">Se connecter</button><span id="lgerr" class="err"></span></div></form>`;
   $("lg").onsubmit=async e=>{e.preventDefault();const r=await post("/api/admin/login",Object.fromEntries(new FormData(e.target)));
@@ -245,7 +247,7 @@ async function admin(){
  };
  box.innerHTML=`
  <div class="adm-head">
-  <div class="sect-title"><b>Administration</b><span class="pill ok">Connecté</span></div>
+  <div class="sect-title"><b>Administration</b><span class="pill ok">${esc(s.name)} · ${s.role==="lecture"?"lecture seule":"administrateur"}</span></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-g btn-sm" id="fsmap" type="button">Carte plein écran</button><button class="btn-g btn-sm" id="lo">Se déconnecter</button></div>
  </div>
  <nav class="tabs">${tabs.map(([k,l])=>`<button class="tab${adminTab===k?" on":""}" data-tab="${k}">${l}</button>`).join("")}</nav>
@@ -315,12 +317,24 @@ async function admin(){
    ${inp("mounts","","montages (vide = tous)")}
    <button class="btn-p">Ajouter</button><span class="err" id="adderr"></span>
   </form>`)}
+ ${pane("comptes",`
+  <h3>Comptes d'administration</h3>
+  <p class="lead"><b>admin</b> : tout modifier, y compris les comptes. <b>lecture</b> : consulter sans rien changer.</p>
+  <table id="acc"></table>
+  <h3 style="margin-top:18px">Ajouter ou modifier un compte</h3>
+  <p class="lead">Pour modifier un compte existant, laisse le mot de passe vide pour le garder.</p>
+  <form id="accf" class="inline">
+   ${inp("name","","identifiant",'required pattern="[A-Za-z0-9._-]{1,32}"')}
+   <label class="field"><span>Rôle</span><select name="role"><option value="admin">admin</option><option value="lecture">lecture</option></select></label>
+   ${inp("password","","8 caractères min.",'type="password" autocomplete="new-password"')}
+   <button class="btn-p">Enregistrer</button><span class="err" id="accerr"></span>
+  </form>`)}
  ${pane("securite",`
-  <h3>Mot de passe administrateur</h3>
-  <p class="lead">Protège cette page. Au moins 8 caractères. Le caster redémarre après le changement.</p>
+  <h3>Mon mot de passe</h3>
+  <p class="lead">Change le mot de passe de ton compte. Les autres sessions de ce compte sont fermées. Au moins 8 caractères.</p>
   <form id="apw" class="inline">
    ${inp("password","","8 caractères min.",'type="password" minlength="8" required autocomplete="new-password"')}
-   <button class="btn-p">Changer et redémarrer</button><span class="err" id="apwerr"></span>
+   <button class="btn-p">Changer le mot de passe</button><span class="err" id="apwerr"></span>
   </form>
   <p class="note">Les mots de passe sont envoyés au caster, qui ne garde que leur haché.</p>`)}
  `;
@@ -374,6 +388,21 @@ async function admin(){
   if(r.ok){toast("Rover ajouté");admin()}else $("adderr").textContent=r.j.error||"échec"};
  // mot de passe administrateur
  $("apw").onsubmit=e=>{e.preventDefault();save("/api/admin/admin-password",Object.fromEntries(new FormData(e.target)),$("apwerr"))};
+ // comptes
+ box.classList.toggle("ro",s.role==="lecture");
+ const acc=await fetch("/api/admin/accounts").then(r=>r.json()).catch(()=>({accounts:[]}));
+ $("acc").innerHTML=`<tr><th>Identifiant</th><th>Rôle</th><th></th></tr>`+acc.accounts.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.role)}</td><td>
+   <button class="btn-g btn-sm" data-edit="${esc(a.name)}" data-role="${esc(a.role)}">Modifier</button>
+   ${a.name===s.name?"":`<button class="btn-g btn-sm" data-del="${esc(a.name)}">Supprimer</button>`}</td></tr>`).join("");
+ box.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{
+  const f=$("accf"); f.elements.name.value=b.dataset.edit; f.elements.role.value=b.dataset.role; f.elements.password.value="";
+ });
+ box.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
+  if(!confirm(`Supprimer le compte ${b.dataset.del} ?`))return;
+  const r=await post("/api/admin/accounts/delete",{name:b.dataset.del});
+  if(r.ok){toast("Compte supprimé");admin()}else toast(r.j.error||"échec",true);
+ });
+ $("accf").onsubmit=e=>{e.preventDefault();save("/api/admin/accounts",Object.fromEntries(new FormData(e.target)),$("accerr"))};
 }
 tick();setInterval(tick,1000);admin();
 </script></body></html>

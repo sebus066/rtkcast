@@ -52,6 +52,15 @@ pub struct Rover {
     pub gga: Mutex<Option<Gga>>,
 }
 
+/// Session d'administration ouverte par un compte.
+#[derive(Clone)]
+pub struct Session {
+    pub name: String,
+    /// Vrai pour le rôle admin, faux pour le rôle lecture.
+    pub admin: bool,
+    exp: Instant,
+}
+
 pub struct Hub {
     pub cfg: Config,
     pub mounts: HashMap<String, Arc<Mount>>,
@@ -69,7 +78,9 @@ pub struct Hub {
     /// Comptes rovers, modifiables par les réglages web.
     pub users: RwLock<Vec<UserCfg>>,
     /// Sessions d'administration : jeton -> expiration.
-    pub sessions: Mutex<HashMap<String, Instant>>,
+    pub sessions: Mutex<HashMap<String, Session>>,
+    /// Comptes d'administration, modifiables par les réglages web.
+    pub admin_accounts: RwLock<Vec<AdminAccount>>,
     /// Une seule écriture du fichier de configuration à la fois.
     pub write_lock: Mutex<()>,
 }
@@ -99,6 +110,7 @@ impl Hub {
         Arc::new(Hub {
             users: RwLock::new(cfg.users.clone()),
             sessions: Mutex::new(HashMap::new()),
+            admin_accounts: RwLock::new(cfg.admin.as_ref().map(|a| a.accounts.clone()).unwrap_or_default()),
             write_lock: Mutex::new(()),
             cfg,
             mounts,
@@ -180,19 +192,27 @@ impl Hub {
     }
 
     /// Ouvre une session d'administration valable 12 h et renvoie son jeton.
-    pub fn new_session(&self) -> String {
+    pub fn new_session(&self, name: &str, admin: bool) -> String {
         let mut b = [0u8; 32];
         OsRng.fill_bytes(&mut b);
         let tok: String = b.iter().map(|x| format!("{x:02x}")).collect();
-        self.sessions.lock().unwrap().insert(tok.clone(), Instant::now() + Duration::from_secs(12 * 3600));
+        let sess = Session { name: name.to_string(), admin, exp: Instant::now() + Duration::from_secs(12 * 3600) };
+        self.sessions.lock().unwrap().insert(tok.clone(), sess);
         tok
     }
 
-    pub fn session_ok(&self, tok: &str) -> bool {
+    /// La session correspondant à ce jeton, si elle est encore valable.
+    pub fn session(&self, tok: &str) -> Option<Session> {
         let now = Instant::now();
         let mut s = self.sessions.lock().unwrap();
-        s.retain(|_, exp| *exp > now);
-        s.contains_key(tok)
+        s.retain(|_, x| x.exp > now);
+        s.get(tok).cloned()
+    }
+
+    /// Ferme les sessions d'un compte (après changement de mot de passe ou de rôle),
+    /// sauf la session `keep` si elle est donnée.
+    pub fn drop_sessions_of(&self, name: &str, keep: Option<&str>) {
+        self.sessions.lock().unwrap().retain(|t, x| x.name != name || keep == Some(t.as_str()));
     }
 
     /// Distance en km entre deux positions (haversine).

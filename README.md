@@ -165,6 +165,8 @@ Le point de montage `NEAR` choisit pour chaque rover la base en ligne la plus pr
 ## Sécurité
 
 - Les mots de passe des bases et des rovers sont **hachés en argon2id**. Ils ne sont jamais affichés, ni dans le tableau de bord, ni dans l'API.
+- **Comptes d'administration** : chaque personne a son compte, avec un rôle. `admin` peut tout modifier, y compris les comptes. `lecture` peut consulter les réglages sans rien changer. Le rôle `lecture` ne peut pas non plus modifier les mots de passe des autres. Il reste toujours au moins un administrateur, et personne ne peut supprimer ou rétrograder son propre compte. Les connexions réussies et échouées sont écrites dans le journal.
+- Ancienne configuration : un `[admin]` avec un `password` unique est converti automatiquement en compte `admin`. Pour un nouveau compte, ajoute une entrée `[[admin.account]]` avec `name`, `password` (haché avec `rtkcast hash-password`) et `role`.
 - Le mot de passe d'un relais amont doit rester **en clair** dans le fichier, puisqu'il sert à se connecter à l'autre caster : limite les droits du fichier (`chmod 600`).
 - Le tableau de bord n'est pas chiffré (HTTP). C'est pour ça qu'il n'écoute que sur le serveur : passe par le tunnel SSH. Pour l'exposer, mets devant un reverse proxy avec HTTPS (Caddy, par exemple).
 - Derrière un reverse proxy, RTKcast lit l'adresse réelle du client dans `X-Forwarded-For`, mais seulement si la connexion vient d'une adresse privée (réseau Docker, réseau local). Une adresse publique ne peut donc pas usurper cet en-tête, et les bannissements visent bien le vrai client.

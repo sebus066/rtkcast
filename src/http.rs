@@ -1,5 +1,5 @@
 //! Serveur HTTP : tableau de bord, API JSON, et réglages administrateur (connexion par session).
-use crate::config::{AdminCfg, Config, MountCfg, Server, UserCfg, valid_name};
+use crate::config::{AdminAccount, AdminCfg, Config, MountCfg, Server, UserCfg, valid_name, ROLES};
 use crate::hub::*;
 use crate::upstream::Upstream;
 use crate::util::*;
@@ -100,7 +100,7 @@ async fn send(s: &mut TcpStream, r: &Reply) {
 }
 
 async fn route(hub: &Arc<Hub>, ip: IpAddr, method: &str, path: &str, token: Option<String>, body: &[u8]) -> Reply {
-    let logged_in = |hub: &Arc<Hub>| token.as_deref().is_some_and(|t| hub.session_ok(t));
+    let me = token.as_deref().and_then(|t| hub.session(t));
     match (method, path) {
         ("GET", "/") | ("GET", "/index.html") => reply("200 OK", "text/html; charset=utf-8", INDEX),
         ("GET", "/api/status") => json_reply("200 OK", status(hub)),
@@ -108,8 +108,11 @@ async fn route(hub: &Arc<Hub>, ip: IpAddr, method: &str, path: &str, token: Opti
         ("GET", "/api/rovers") => json_reply("200 OK", rovers(hub)),
         ("GET", "/api/admin/session") => {
             let enabled = hub.cfg.admin.is_some();
-            let admin = enabled && logged_in(hub);
-            json_reply("200 OK", format!("{{\"enabled\":{enabled},\"admin\":{admin}}}"))
+            let (logged, name, role) = match &me {
+                Some(m) => (true, m.name.clone(), if m.admin { "admin" } else { "lecture" }),
+                None => (false, String::new(), ""),
+            };
+            json_reply("200 OK", format!("{{\"enabled\":{enabled},\"admin\":{logged},\"name\":{},\"role\":{}}}", json_str(&name), json_str(role)))
         }
         ("POST", "/api/admin/login") => login(hub, ip, body).await,
         ("POST", "/api/admin/logout") => {
@@ -121,10 +124,17 @@ async fn route(hub: &Arc<Hub>, ip: IpAddr, method: &str, path: &str, token: Opti
             r
         }
         (m, p) if p.starts_with("/api/admin/") && (m == "GET" || m == "POST") => {
-            if !logged_in(hub) {
+            let Some(me) = me.clone() else {
                 return json_reply("401 Unauthorized", "{\"error\":\"connexion requise\"}");
+            };
+            // Le rôle lecture ne peut rien modifier, sauf son propre mot de passe.
+            if m == "POST" && !me.admin && p != "/api/admin/admin-password" {
+                return json_reply("403 Forbidden", "{\"error\":\"réservé au rôle administrateur\"}");
             }
             match (m, p) {
+                ("GET", "/api/admin/accounts") => accounts_json(hub),
+                ("POST", "/api/admin/accounts") => save_account(hub, &me, token.as_deref(), body).await,
+                ("POST", "/api/admin/accounts/delete") => delete_account(hub, &me, body),
                 ("GET", "/api/admin/users") => json_reply("200 OK", users_json(hub)),
                 ("POST", "/api/admin/users") => save_user(hub, body).await,
                 ("POST", "/api/admin/users/delete") => delete_user(hub, body),
@@ -136,7 +146,7 @@ async fn route(hub: &Arc<Hub>, ip: IpAddr, method: &str, path: &str, token: Opti
                 ("POST", "/api/admin/server") => save_server(hub, body),
                 ("POST", "/api/admin/mount") => save_mount(hub, body).await,
                 ("POST", "/api/admin/mount/delete") => delete_mount(hub, body),
-                ("POST", "/api/admin/admin-password") => save_admin_password(hub, body).await,
+                ("POST", "/api/admin/admin-password") => change_own_password(hub, &me, token.as_deref(), body).await,
                 _ => reply("404 Not Found", "text/plain", "introuvable"),
             }
         }
@@ -146,19 +156,27 @@ async fn route(hub: &Arc<Hub>, ip: IpAddr, method: &str, path: &str, token: Opti
 }
 
 async fn login(hub: &Arc<Hub>, ip: IpAddr, body: &[u8]) -> Reply {
-    let Some(admin) = hub.cfg.admin.clone() else {
+    if hub.cfg.admin.is_none() {
         return err("404 Not Found", "réglages désactivés");
-    };
+    }
     if hub.is_banned(ip) {
         return err("403 Forbidden", "trop d'échecs, réessayez plus tard");
     }
-    let pw = form(body).remove("password").unwrap_or_default();
-    if !hub.verify(Some(&admin.password), &pw).await {
+    let mut f = form(body);
+    // Sans nom (anciens formulaires), on tente le compte `admin`.
+    let name = f.remove("name").filter(|n| !n.is_empty()).unwrap_or_else(|| "admin".into());
+    let pw = f.remove("password").unwrap_or_default();
+    let account = hub.admin_accounts.read().unwrap().iter().find(|a| a.name == name).cloned();
+    let stored = account.as_ref().map(|a| a.password.clone());
+    let ok = hub.verify(stored.as_deref(), &pw).await;
+    let Some(acc) = account.filter(|_| ok) else {
         hub.auth_failed(ip);
-        return err("401 Unauthorized", "mot de passe incorrect");
-    }
+        log(&format!("AUTH admin refus {ip} (compte {name})"));
+        return err("401 Unauthorized", "identifiant ou mot de passe incorrect");
+    };
     hub.auth_ok(ip);
-    let tok = hub.new_session();
+    log(&format!("AUTH admin ok {ip} (compte {})", acc.name));
+    let tok = hub.new_session(&acc.name, acc.role == "admin");
     let mut r = json_reply("200 OK", "{\"ok\":true}");
     r.extra = format!("Set-Cookie: rtk_session={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_SECS}\r\n");
     r
@@ -448,16 +466,124 @@ fn delete_mount(hub: &Arc<Hub>, body: &[u8]) -> Reply {
     commit_config(hub, true, move |c| c.mountpoints.retain(|m| m.name != name))
 }
 
-async fn save_admin_password(hub: &Arc<Hub>, body: &[u8]) -> Reply {
+/// Liste des comptes d'administration, sans les mots de passe.
+fn accounts_json(hub: &Hub) -> Reply {
+    let list = hub.admin_accounts.read().unwrap();
+    let items: Vec<String> = list
+        .iter()
+        .map(|a| format!("{{\"name\":{},\"role\":{}}}", json_str(&a.name), json_str(&a.role)))
+        .collect();
+    json_reply("200 OK", format!("{{\"accounts\":[{}]}}", items.join(",")))
+}
+
+/// Il doit toujours rester au moins un compte administrateur.
+fn check_admins_left(next: &[AdminAccount]) -> Result<(), String> {
+    if next.iter().any(|a| a.role == "admin") {
+        Ok(())
+    } else {
+        Err("il doit rester au moins un compte administrateur".into())
+    }
+}
+
+/// Écrit la liste des comptes dans le fichier, puis la met à jour sans redémarrer.
+fn commit_accounts(hub: &Arc<Hub>, next: Vec<AdminAccount>) -> Reply {
+    let accounts = next.clone();
+    let r = commit_config(hub, false, move |c| {
+        c.admin = Some(AdminCfg { password: String::new(), accounts });
+    });
+    if r.status.starts_with("200") {
+        *hub.admin_accounts.write().unwrap() = next;
+    }
+    r
+}
+
+/// Ajoute un compte ou modifie son rôle et son mot de passe (vide = inchangé).
+async fn save_account(hub: &Arc<Hub>, me: &Session, token: Option<&str>, body: &[u8]) -> Reply {
+    let mut f = form(body);
+    let name = f.remove("name").unwrap_or_default().trim().to_string();
+    let role = f.remove("role").unwrap_or_default();
+    let pw = f.remove("password").unwrap_or_default();
+    if !valid_name(&name) {
+        return err("400 Bad Request", "nom de compte invalide (lettres, chiffres, . _ - ; 32 caractères max)");
+    }
+    if !ROLES.contains(&role.as_str()) {
+        return err("400 Bad Request", "rôle inconnu (admin ou lecture)");
+    }
+    if !pw.is_empty() && pw.chars().count() < 8 {
+        return err("400 Bad Request", "mot de passe trop court (8 caractères minimum)");
+    }
+    let existing = hub.admin_accounts.read().unwrap().iter().find(|a| a.name == name).cloned();
+    if existing.is_none() && pw.is_empty() {
+        return err("400 Bad Request", "mot de passe requis pour un nouveau compte");
+    }
+    if name == me.name && role != "admin" {
+        return err("400 Bad Request", "vous ne pouvez pas retirer votre propre rôle administrateur");
+    }
+    let new_hash = if pw.is_empty() { None } else { Some(hash_async(pw).await) };
+    if new_hash.as_deref() == Some("") {
+        return err("500 Internal Server Error", "hachage impossible");
+    }
+    let mut next = hub.admin_accounts.read().unwrap().clone();
+    match next.iter_mut().find(|a| a.name == name) {
+        Some(a) => {
+            a.role = role;
+            if let Some(h) = &new_hash {
+                a.password = h.clone();
+            }
+        }
+        None => next.push(AdminAccount { name: name.clone(), password: new_hash.unwrap_or_default(), role }),
+    }
+    if let Err(e) = check_admins_left(&next) {
+        return err("400 Bad Request", &e);
+    }
+    let r = commit_accounts(hub, next);
+    if r.status.starts_with("200") {
+        hub.drop_sessions_of(&name, token);
+    }
+    r
+}
+
+/// Supprime un compte (jamais le sien, jamais le dernier administrateur).
+fn delete_account(hub: &Arc<Hub>, me: &Session, body: &[u8]) -> Reply {
+    let name = form(body).remove("name").unwrap_or_default();
+    if name == me.name {
+        return err("400 Bad Request", "vous ne pouvez pas supprimer votre propre compte");
+    }
+    let mut next = hub.admin_accounts.read().unwrap().clone();
+    let before = next.len();
+    next.retain(|a| a.name != name);
+    if next.len() == before {
+        return err("404 Not Found", "compte introuvable");
+    }
+    if let Err(e) = check_admins_left(&next) {
+        return err("400 Bad Request", &e);
+    }
+    let r = commit_accounts(hub, next);
+    if r.status.starts_with("200") {
+        hub.drop_sessions_of(&name, None);
+    }
+    r
+}
+
+/// Change le mot de passe du compte connecté ; les autres sessions du compte sont fermées.
+async fn change_own_password(hub: &Arc<Hub>, me: &Session, token: Option<&str>, body: &[u8]) -> Reply {
     let pw = form(body).remove("password").unwrap_or_default();
     if pw.chars().count() < 8 {
-        return err("400 Bad Request", "mot de passe administrateur trop court (8 caractères minimum)");
+        return err("400 Bad Request", "mot de passe trop court (8 caractères minimum)");
     }
     let h = hash_async(pw).await;
     if h.is_empty() {
         return err("500 Internal Server Error", "hachage impossible");
     }
-    commit_config(hub, true, move |c| c.admin = Some(AdminCfg { password: h }))
+    let mut next = hub.admin_accounts.read().unwrap().clone();
+    if let Some(a) = next.iter_mut().find(|a| a.name == me.name) {
+        a.password = h;
+    }
+    let r = commit_accounts(hub, next);
+    if r.status.starts_with("200") {
+        hub.drop_sessions_of(&me.name, token);
+    }
+    r
 }
 
 /// Décode un corps application/x-www-form-urlencoded.
