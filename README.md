@@ -2,6 +2,14 @@
   <img src="docs/banner.svg" alt="RTKcast : le caster NTRIP léger, écrit de zéro en Rust" width="100%">
 </p>
 
+<p align="center"><b>Trois logiciels libres, une seule chaîne RTK : de la base au point mesuré</b></p>
+
+<p align="center">
+  <a href="https://github.com/sebus066/GNSS-base-RTK"><img src="docs/ensemble/base.svg" alt="1 · LA BASE : GNSS-base-RTK, produit les corrections" width="32%"></a>
+  <a href="https://github.com/sebus066/rtkcast"><img src="docs/ensemble/caster.svg" alt="2 · LE CASTER : RTKcast, diffuse les corrections" width="32%"></a>
+  <a href="https://github.com/sebus066/rtk-terrain"><img src="docs/ensemble/app.svg" alt="3 · L’APPLICATION : RTK Terrain, mesure au centimètre" width="32%"></a>
+</p>
+
 <p align="center">
   <a href="https://github.com/sebus066/rtkcast/actions/workflows/docker.yml"><img alt="Build" src="https://github.com/sebus066/rtkcast/actions/workflows/docker.yml/badge.svg"></a>
   <img alt="Licence MIT" src="https://img.shields.io/badge/licence-MIT-3ecf8e">
