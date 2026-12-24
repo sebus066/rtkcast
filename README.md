@@ -180,6 +180,14 @@ cargo test              # tests unitaires : RTCM, CRC, chunked, GGA, sourcetable
 python3 tests/e2e.py    # lance RTKcast et simule bases et rovers
 ```
 
+## Fait partie de RTK Terrain
+
+RTKcast est le caster d'un ensemble plus large, **[RTK Terrain](https://github.com/sebus066/rtk-terrain)** :
+
+- **[RTK Terrain](https://github.com/sebus066/rtk-terrain)** : levé GNSS RTK au centimètre (Android, Mac) avec un récepteur UM980 et le réseau Centipède.
+- **[GNSS-base-RTK](https://github.com/sebus066/GNSS-base-RTK)** : la station de base, qui envoie ses corrections à RTKcast.
+- **RTKcast** (ce dépôt) : le caster qui les relaie aux rovers.
+
 ## Licence
 
 MIT
