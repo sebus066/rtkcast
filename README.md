@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/sebus066/GNSS-base-RTK"><img src="docs/ensemble/base.svg" alt="1 · LA BASE : GNSS-base-RTK, produit les corrections" width="32%"></a>
   <a href="https://github.com/sebus066/rtkcast"><img src="docs/ensemble/caster.svg" alt="2 · LE CASTER : RTKcast, diffuse les corrections" width="32%"></a>
-  <a href="https://github.com/sebus066/rtk-terrain"><img src="docs/ensemble/app.svg" alt="3 · L’APPLICATION : RTK Terrain, mesure au centimètre" width="32%"></a>
+  <a href="https://github.com/sebus066/rtk-terrain"><img src="docs/ensemble/app.svg" alt="3 · LE ROVER : RTK Terrain, mesure au centimètre" width="32%"></a>
 </p>
 
 <p align="center">
@@ -192,7 +192,7 @@ python3 tests/e2e.py    # lance RTKcast et simule bases et rovers
 
 RTKcast est le caster d'un ensemble plus large, **[RTK Terrain](https://github.com/sebus066/rtk-terrain)** :
 
-- **[RTK Terrain](https://github.com/sebus066/rtk-terrain)** : levé GNSS RTK au centimètre (Android, Mac) avec un récepteur UM980 et le réseau Centipède.
+- **[RTK Terrain](https://github.com/sebus066/rtk-terrain)** : le rover, application de levé GNSS RTK au centimètre (Android, Mac, Windows, Linux) avec un récepteur UM980 et le réseau Centipède.
 - **[GNSS-base-RTK](https://github.com/sebus066/GNSS-base-RTK)** : la station de base, qui envoie ses corrections à RTKcast.
 - **RTKcast** (ce dépôt) : le caster qui les relaie aux rovers.
 
